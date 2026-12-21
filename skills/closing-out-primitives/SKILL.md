@@ -33,6 +33,21 @@ plan predates primitives or skipped its gate (the reviewer treats that as a
 plan defect), and executing it silently would drift the tree. Only when the
 app has no tree do you skip everything primitives-related in this run.
 
+**Status:** check the doc's `status:` before you write a spec. Under an
+approved plan it is `planned`, or `amending` with this plan in `plan:`. A plan
+with no intent delta leaves it `built`. If it is `shaping`, or `built` under a
+plan that adds or supersedes a clause, the approval step was not done: do the
+`planning-with-primitives` skill § At final approval now, and say so in your
+report. With the wrong status, `agent_primitives evals` fails every new tag
+(`tag/undeclared`).
+
+**Provenance:** `agent_primitives evals` reports a doc with no `planned`
+provenance line for this plan as `provenance/unplanned`: an error on a
+`planned` doc, a warning on an `amending` one. Under an approved plan, either
+means the approval step was skipped: append the line now per the
+`planning-with-primitives` skill § At final approval, step 2, and say so in
+your report.
+
 When dispatching a task to the implementing agent, **paste the Intent clauses
 this task cites, the relevant Shape bullets, and any `compilation.md`
 constraints the task touches** into the prompt's context — the implementing
@@ -192,7 +207,7 @@ plan updates the capability doc directly (see above):
    reports (decisions, constraints, accepted debt) — one line each, only those
    that pass the same earns-its-place test.
 5. **Index** — update the capability's `docs/primitives/index.md` line to the
-   new status (it still says `planned` or `amending` from plan approval — sync
+   new status (it still says `planned` or `amending` from planning — sync
    it, don't merely confirm it).
 
 If a reviewer report proposed a **`compilation.md` amendment**, surface it to

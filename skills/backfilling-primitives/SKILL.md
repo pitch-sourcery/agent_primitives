@@ -39,9 +39,9 @@ Entry points:
 - **On demand** — the human names a feature.
 - **From planning** — `planning-with-primitives` § Primitives gate found no
   doc for a shipped feature. Planning pauses here, and resumes once § 6 is
-  done, treating the new doc as the capability its plan amends. Its final
-  approval then moves the doc to `amending`
-  (`planning-with-primitives` § At final approval).
+  done, treating the new doc as the capability its plan amends. The plan's
+  first new clause then moves the doc to `amending`
+  (`planning-with-primitives` § Primitives gate step 4).
 - **An unconfirmed earlier backfill** — a doc whose provenance carries
   `intent reconstructed, unconfirmed` (see § 1).
 

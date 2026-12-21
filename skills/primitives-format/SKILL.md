@@ -91,8 +91,8 @@ a vague line is what produces a duplicate doc.
 - **`## Shape`** / **`evaluations:`** / `status:` — Agent-maintained at the
   defined write points: brainstorm (seeds the doc: `status: shaping`, rough
   Shape), planner (Shape; `status: planned` at final approval, or `built` →
-  `amending` plus `plan:` when the plan adds or supersedes a clause on a
-  `built` doc), `backfilling-primitives` (`status: built`, the index line,
+  `amending` plus `plan:` in the edit that adds or supersedes the first
+  clause on a `built` doc), `backfilling-primitives` (`status: built`, the index line,
   `evaluations:` from already-existing tagged specs), execution (close-out:
   `evaluations:`, `status: built` from `planned` or `amending`, removing
   `plan:`; revision loop: `evaluations:` sync when a fix moves or adds spec homes), maintainer agent
@@ -217,6 +217,11 @@ can assert.
   to the old clause, and add the new clause with a **new** id. Never delete the
   old entry — tombstones are how a future agent learns a cap existed, why, and
   why it went. `retired_on:` covers a clause withdrawn with no replacement.
+  Write the tombstone in the commit that retags or deletes the old clause's
+  examples, never before it and never after it. With the tombstone first,
+  `agent_primitives evals` reports `tag/unresolved` for each example that
+  still carries the old id. With the retag first, it reports
+  `evaluation/untagged` for the old clause's rows.
 - **Draft stage:** clauses not yet referenced by any approved plan may simply
   be edited in place; the supersession mechanics bind once a plan referencing
   them is approved.
@@ -262,14 +267,16 @@ record. Either write the spec, or the clause is not yet `built`: split it out,
 leave the doc `planned`, or state in provenance that the behaviour shipped
 untested and expect a red run until it isn't.
 
-**`amending`** is a shipped capability that an approved plan is changing. At
-plan approval it goes `built` → `amending`, and `plan:` names the plan. At
+**`amending`** is a shipped capability that a plan is changing. It goes
+`built` → `amending` in the edit that writes the plan's first new or
+superseding clause, and `plan:` names the plan. At
 close-out it goes back to `built` and `plan:` comes off, in one edit. Rows
 the doc already has stay fully enforced. Its new clauses have none until
 close-out, so `evals` reports them, and the tags pointing at them, as
 warnings rather than failures. Tags on a `planned` doc's rowless clauses warn
-the same way. The status is set, never inferred, and `evals` never reads
-provenance. A plan that stops before close-out gets a provenance line saying
+the same way. The status is set, never inferred from provenance: `evals`
+reads provenance only to check that a `planned` line is there
+(`running-primitives-checks` § Checked mechanically). A plan that stops before close-out gets a provenance line saying
 why, then `status: built` without `plan:`.
 
 ### Tagging the proof

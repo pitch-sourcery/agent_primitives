@@ -96,7 +96,7 @@ target capability doc, and **`compilation.md`**.
    to ship in stages gets **several sequenced plans**, each an amendment to
    the same doc serving its own clauses — what the requirements spec's
    `## Delivery sequence` enumerates. Later plans append their own provenance
-   line and set the status per § At final approval, exactly like any other
+   line and set the status per step 4 and § At final approval, exactly like any other
    amendment.
 2. **Read `docs/primitives/compilation.md`.** These are human-owned, app-wide
    constraints; the plan must not contradict them. If the right approach
@@ -151,9 +151,18 @@ target capability doc, and **`compilation.md`**.
    add its `docs/primitives/index.md` line at creation —
    final approval then updates it.
 
+   **On a `built` doc, set `status: amending` and `plan:` in the edit that
+   writes the first new or superseding clause**, and update its `index.md`
+   line. `plan:` is the path the plan will be saved at. A `built` doc must
+   have a row for every active clause, so `agent_primitives evals` fails on
+   the new clause until the doc is `amending`. Until the plan file is saved,
+   `evals` gives the `status/plan-missing` warning, which does not fail a
+   run. If the plan is dropped before approval, remove its clauses and set
+   `status: built` without `plan:`.
+
 **Write points:** during drafting this skill writes the **`intent:` clauses** and **Shape**;
-at final approval it also flips `status:` to `planned` (or `built` →
-`amending` with `plan:`), appends the one
+on a `built` doc it also sets `status: amending` with `plan:` (step 4);
+at final approval it flips `status:` to `planned`, appends the one
 `planned` provenance line, and syncs `index.md` (see **At final approval**
 below). `evaluations:`, `status: built`, and the `built` provenance line
 belong to execution close-out (`closing-out-primitives`); do not fill
@@ -235,10 +244,13 @@ In the plan's self-review:
 Once the plan is finally approved (its last review Approved with no further
 edits to the plan):
 
-1. Flip the capability doc's frontmatter to **`status: planned`** — or, when
-   the doc is `built` and this plan adds or supersedes a clause, to
+1. Flip the capability doc's frontmatter to **`status: planned`**, unless
+   the doc was `built` before this plan. A doc that was `built` when this
+   plan added or superseded a clause is already
    **`status: amending`** with **`plan: docs/plans/YYYY-MM-DD-<feature>.md`**
-   naming this plan (`primitives-format` § Evaluations). A plan with no intent
+   naming this plan, from § Primitives gate step 4
+   (`primitives-format` § Evaluations): leave it `amending`, and check that
+   the path is the plan's. A plan with no intent
    delta leaves a `built` doc at `built`: every clause already has its row.
 2. Append **one** provenance line covering the whole planning session — one
    line per event, not per edit, and nothing about how the plan got written

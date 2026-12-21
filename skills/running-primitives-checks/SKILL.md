@@ -31,13 +31,17 @@ list, tags sitting on a group rather than an example, duplicate ids, dangling
 supersessions, capability docs nested in a subdirectory, docs still in the
 retired prose format, and malformed frontmatter or tags. It also checks
 `plan:`: an `amending` doc must name its plan (`status/plan-unnamed`), and no
-other doc may carry one (`status/plan-stale`). Three warnings never fail a run:
+other doc may carry one (`status/plan-stale`). It checks that final approval
+left its `planned` provenance line (`provenance/unplanned`): a `planned` doc
+without one fails. Four warnings never fail a run:
 `clause/in-flight`, for an `amending` doc's clauses with no row yet;
 `tag/in-flight`, for a tag on a rowless clause of a `planned` or `amending`
-doc; and `status/plan-missing`, for a `plan:` naming a file that is gone.
-Provenance is never read. Everything else — sizes, index sync, provenance
-style — is judgment, and stays with the `lint` operation in
-`maintaining-primitives`.
+doc; `status/plan-missing`, for a `plan:` naming a file that is gone; and
+`provenance/unplanned` on an `amending` doc, for no `planned` line naming its
+`plan:` — a warning because planning sets `amending` before approval writes
+the line. Provenance is read for that line's presence only. Everything else —
+sizes, index sync, provenance style — is judgment, and stays with the `lint`
+operation in `maintaining-primitives`.
 
 ## What a change did to the record
 

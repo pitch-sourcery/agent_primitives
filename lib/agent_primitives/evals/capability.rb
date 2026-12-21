@@ -41,6 +41,14 @@ module AgentPrimitives
       LEGACY_HEADING = /^##\s+(Intent|Evaluations)\s*$/
       LEGACY_SPECS_KEY = /^specs:/
 
+      PROVENANCE_HEADING = /^##\s+Provenance\s*$/
+      PROVENANCE_ENTRY = /^\s*[-*]\s+(.+)$/
+      NEXT_HEADING = /^##\s+/
+
+      # `- YYYY-MM-DD — planned: docs/plans/<plan>.md.`, the line final approval
+      # appends (`planning-with-primitives` § At final approval).
+      PLANNED_ENTRY = /\A\d{4}-\d{2}-\d{2}\s+[—–-]+\s+planned\b/i
+
       # One intent clause. `line` is where its `id:` sits in the source file, so
       # an offence points at the clause rather than at the top of the document.
       Clause = Struct.new(:id, :text, :evaluations, :superseded_by, :retired_on, :line,
@@ -48,7 +56,7 @@ module AgentPrimitives
         def active? = superseded_by.empty? && retired_on.nil?
       end
 
-      attr_reader :path, :relative_path, :name, :status, :plan, :clauses, :findings
+      attr_reader :path, :relative_path, :name, :status, :plan, :clauses, :provenance, :findings
 
       def self.load_all(dir, root:)
         Dir.glob(File.join(dir, "*.md")).sort.map { |path| new(path, root: root) }
@@ -62,15 +70,16 @@ module AgentPrimitives
         @clauses = []
         @findings = []
         @source = File.read(path, encoding: "UTF-8")
+        @provenance = parse_provenance
 
         parse
       end
 
       def built? = status == "built"
 
-      # Shipped, and an approved plan is changing it. Set at plan approval and
-      # cleared at close-out, never inferred: nothing in this tool reads
-      # provenance, which is prose and append-only.
+      # Shipped, and a plan is changing it. Set with the plan's first new clause
+      # and cleared at close-out, never inferred from provenance: the one
+      # provenance check asks only whether a `planned` line is there.
       def amending? = status == "amending"
 
       # An approved plan is running against this doc. Rows are filed at
@@ -95,6 +104,7 @@ module AgentPrimitives
         @plan = data["plan"].to_s.strip.then { |path| path unless path.empty? }
         validate_status
         check_plan
+        check_planned_line
         build_clauses(data["intent"])
       end
 
@@ -153,6 +163,45 @@ module AgentPrimitives
         end
       end
 
+      # Final approval flips the status and appends the `planned` line in one
+      # step, and the line was skipped when the session went straight on to the
+      # build. Presence only: no date is compared and no state inferred. A
+      # `planned` doc is set only at final approval, so a missing line is a
+      # defect. An `amending` doc is set while the plan is still drafted, before
+      # the line can exist, so there it warns rather than fail a planning run.
+      def check_planned_line
+        planned = provenance.select { |entry| PLANNED_ENTRY.match?(entry) }
+
+        if status == "planned" && planned.empty?
+          finding(:error, provenance_line,
+                  "a planned doc has no `planned` provenance line — final approval appends " \
+                  "`- YYYY-MM-DD — planned: docs/plans/<plan>.md.`",
+                  "provenance/unplanned")
+        elsif amending? && plan && planned.none? { |entry| entry.include?(plan) }
+          finding(:warning, provenance_line,
+                  "no `planned` provenance line names #{plan} yet — final approval appends it; " \
+                  "if the plan is approved, append it now",
+                  "provenance/unplanned")
+        end
+      end
+
+      # Entries under `## Provenance`, one per bullet, with runs of internal
+      # whitespace squeezed so re-spacing a line is not read as rewriting it.
+      # A provenance entry is one line by rule (`primitives-format` § Provenance —
+      # a multi-line entry is a lint finding), so a bullet wrapped onto a second
+      # line is itself an edit `guard` reports, and its continuation is
+      # deliberately not stitched back on.
+      def parse_provenance
+        lines = @source.lines(chomp: true)
+        start = lines.index { |line| PROVENANCE_HEADING.match?(line) }
+        return [] if start.nil?
+
+        lines[(start + 1)..].to_a
+                            .take_while { |line| !NEXT_HEADING.match?(line) }
+                            .filter_map { |line| PROVENANCE_ENTRY.match(line)&.captures&.first&.squeeze(" ")&.strip }
+      end
+
+      def provenance_line = line_of(PROVENANCE_HEADING) || status_line
       def status_line = line_of(/^status:/) || 1
       def plan_line = line_of(/^plan:/) || 1
 

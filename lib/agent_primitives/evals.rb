@@ -11,9 +11,10 @@ module AgentPrimitives
   # that every intent tag in the suite names a clause that exists.
   #
   # Deliberately narrow: clause ↔ evaluation, plus the `plan:` key an amending
-  # doc must carry, so a green run has one unambiguous meaning. Tree health — index sync, size tripwires, orphan
-  # docs, provenance style — stays with the maintaining-primitives skill, where
-  # it needs judgment rather than a parser.
+  # doc must carry and the `planned` provenance line an approved plan leaves,
+  # so a green run has one unambiguous meaning. Tree health — index sync, size
+  # tripwires, orphan docs, provenance style — stays with the
+  # maintaining-primitives skill, where it needs judgment rather than a parser.
   module Evals
     DEFAULT_PRIMITIVES_DIR = "docs/primitives"
     DEFAULT_SPECS_DIR = "spec"
@@ -116,7 +117,10 @@ module AgentPrimitives
 
           clause = capability.clause(tag.clause_id)
           next unresolved(tag, "#{capability.name} defines no #{tag.clause_id}") if clause.nil?
-          next unresolved(tag, "#{tag} is superseded or retired — retag or remove this example") unless clause.active?
+          unless clause.active?
+            next unresolved(tag, "#{tag} is superseded or retired — retag or remove this example, in the same " \
+                                 "commit as the tombstone (primitives-format § Lifecycle)")
+          end
           next if clause.evaluations.include?(tag.path)
           next in_flight_tag(tag) if capability.in_flight? && clause.evaluations.empty?
 

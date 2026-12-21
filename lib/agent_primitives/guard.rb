@@ -31,9 +31,6 @@ module AgentPrimitives
   # smaller or different is worth a person's attention.
   module Guard
     DEFAULT_BASE = "HEAD"
-    PROVENANCE_HEADING = /^##\s+Provenance\s*$/
-    PROVENANCE_ENTRY = /^\s*[-*]\s+(.+)$/
-    NEXT_HEADING = /^##\s+/
 
     # Statuses ordered by how much they promise. `deprecated` sits below
     # `shaping` deliberately: it is the one status that retires a capability's
@@ -87,24 +84,8 @@ module AgentPrimitives
         tags, = Evals::Tags.scan(File.join(root, specs_dir), root: root)
 
         Snapshot.new(capabilities: docs.to_h { |doc| [ doc.name, doc ] },
-                     provenance: docs.to_h { |doc| [ doc.name, provenance_of(doc.path) ] },
+                     provenance: docs.to_h { |doc| [ doc.name, doc.provenance ] },
                      proofs: Evals::Proofs.read(tags, root: root))
-      end
-
-      # Entries under `## Provenance`, one per bullet, with runs of internal
-      # whitespace squeezed so re-spacing a line is not read as rewriting it.
-      # A provenance entry is one line by rule (`primitives-format` § Provenance —
-      # a multi-line entry is a lint finding), so a bullet wrapped onto a second
-      # line is itself an edit worth reporting, and its continuation is
-      # deliberately not stitched back on.
-      def provenance_of(path)
-        lines = File.readlines(path, chomp: true, encoding: "UTF-8")
-        start = lines.index { |line| PROVENANCE_HEADING.match?(line) }
-        return [] if start.nil?
-
-        lines[(start + 1)..].to_a
-                            .take_while { |line| !NEXT_HEADING.match?(line) }
-                            .filter_map { |line| PROVENANCE_ENTRY.match(line)&.captures&.first&.squeeze(" ")&.strip }
       end
 
       def compare(base, current)

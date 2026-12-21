@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+Run `agent_primitives import` again: five skills changed.
+
+- `planning-with-primitives`: a `built` doc goes to `status: amending`, with `plan:` and its index line, in the edit that writes the plan's first new or superseding clause (§ Primitives gate step 4). Final approval now checks that status and no longer sets it. Before, `evals` failed each new clause between drafting and approval.
+- `primitives-format`: the planner's write point and § Evaluations follow that change. § Lifecycle, **Superseding**: write the tombstone in the commit that retags or deletes the old clause's examples. Either order across two commits fails `evals`.
+- `closing-out-primitives`: § Before starting work has two new checks before the first spec. **Status** checks that the doc is `planned`, or `amending` with this plan. **Provenance** acts on `provenance/unplanned`.
+- `backfilling-primitives`: the **From planning** entry points at the new write point.
+- `running-primitives-checks`: lists `provenance/unplanned`.
+- `evals` reports `provenance/unplanned` when final approval left no `planned` provenance line. On a `planned` doc this is an offence. On an `amending` doc it is a warning, which needs a `planned` line that names the `plan:` path. It is a warning because planning sets `amending` before approval writes the line. This check reads only whether the line is present: `evals` still infers no state from provenance. **A `planned` doc that has no `planned` line now fails `evals`**: append the line (`planning-with-primitives` § At final approval, step 2).
+- The `tag/unresolved` message for a tag on a superseded clause now says to retag the example in the commit that writes the tombstone.
+
 ## [0.1.0] - 2026-11-15
 
 - `evals` no longer reads provenance. It used to infer mid-amendment state from the newest provenance date, and a same-day `backfilled` line hid the `planned` line after it. A `built` doc mid-amendment now fails `clause/unproven` on its new clauses until you set `status: amending`, `plan:`, and its index line.

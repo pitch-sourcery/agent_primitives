@@ -372,6 +372,55 @@ RSpec.describe AgentPrimitives::Evals do
     end
   end
 
+  # Final approval writes the status and the `planned` line in one step, and
+  # the line was the half that got skipped when the build started straight
+  # after. Presence only: provenance still changes no other finding.
+  describe "the planned provenance line" do
+    def planned(provenance)
+      capability "onboarding", <<~DOC
+        ---
+        status: planned
+        intent:
+          - id: I1
+            clause: A new member lands on the checklist.
+        ---
+        # Onboarding
+
+        ## Provenance
+
+        #{provenance}
+      DOC
+    end
+
+    it "fails a planned doc whose provenance has no planned line" do
+      planned "- 2026-08-10 — shaped: a brainstorm."
+
+      expect(evals).not_to be_ok
+      expect(codes).to eq([ "provenance/unplanned" ])
+      expect(evals.findings.first.line).to eq(9), "the offence should point at the provenance heading"
+    end
+
+    it "fails a planned doc with no provenance section" do
+      capability "onboarding", <<~DOC
+        ---
+        status: planned
+        intent:
+          - id: I1
+            clause: A new member lands on the checklist.
+        ---
+        # Onboarding
+      DOC
+
+      expect(codes).to eq([ "provenance/unplanned" ])
+    end
+
+    it "does not count the word planned outside the event slot" do
+      planned "- 2026-08-10 — shaped: checklist planned for later."
+
+      expect(codes).to eq([ "provenance/unplanned" ])
+    end
+  end
+
   describe "a doc an approved plan is amending" do
     before { write "docs/plans/2026-09-18-threads.md", "# Plan\n" }
 
@@ -466,6 +515,30 @@ RSpec.describe AgentPrimitives::Evals do
 
       expect(evals).to be_ok
       expect(codes).to contain_exactly("status/plan-missing", "clause/in-flight")
+    end
+
+    # Planning sets `amending` with the first new clause, before approval can
+    # write the line, so a missing one must not fail a planning session.
+    it "warns when no planned line names its plan, without failing" do
+      capability "comment_threads", <<~DOC
+        ---
+        status: amending
+        plan: docs/plans/2026-09-18-threads.md
+        intent:
+          - id: I1
+            clause: A reader can reply at any depth.
+        ---
+        # Comment threads
+
+        ## Provenance
+
+        - 2026-08-07 — built: docs/plans/2026-08-05-comment-threads.md.
+        - 2026-08-01 — planned: docs/plans/2026-08-01-comment-threads.md.
+      DOC
+
+      expect(evals).to be_ok
+      expect(codes).to contain_exactly("provenance/unplanned", "clause/in-flight")
+      expect(evals.findings.find { |f| f.code == "provenance/unplanned" }.severity).to eq(:warning)
     end
 
     it "fails when it does not name the plan changing it" do
@@ -642,7 +715,7 @@ RSpec.describe AgentPrimitives::CLI, "evals" do
       ## Provenance
 
       - 2026-08-07 — built: the first plan.
-      - 2026-09-18 — planned: the amendment plan.
+      - 2026-09-18 — planned: docs/plans/2026-09-18-threads.md.
     DOC
 
     code, out, = run

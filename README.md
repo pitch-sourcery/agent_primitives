@@ -134,7 +134,9 @@ docs/primitives/capabilities/comment_threads.md
 3 capabilities, 14 clauses — 1 offence
 ```
 
-A capability doc with `status: amending` has shipped, and an approved plan is changing it. The `plan:` key of the doc names that plan. Its intent clauses without evaluations are warnings, not offences. A tag for one of these intent clauses is also a warning. This is also true for the tags of a planned capability doc. The intent clauses that already have evaluations are checked as usual. An amending capability doc without `plan:` is an offence, and so is `plan:` on any other capability doc. When the file that `plan:` names does not exist, `evals` reports a warning. `evals` does not read provenance.
+A capability doc with `status: amending` has shipped, and an approved plan is changing it. The `plan:` key of the doc names that plan. Its intent clauses without evaluations are warnings, not offences. A tag for one of these intent clauses is also a warning. This is also true for the tags of a planned capability doc. The intent clauses that already have evaluations are checked as usual. An amending capability doc without `plan:` is an offence, and so is `plan:` on any other capability doc. When the file that `plan:` names does not exist, `evals` reports a warning.
+
+Final approval of a plan adds a `planned` line to the `## Provenance` section of the capability doc. A planned capability doc without a `planned` line is an offence. An amending capability doc without a `planned` line that names the file in `plan:` gets a warning. It is not an offence, because planning sets `status: amending` before the plan is approved. `evals` reads provenance only to find this line.
 
 ### `guard`
 
