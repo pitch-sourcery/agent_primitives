@@ -1,31 +1,21 @@
 # spec_guard
 
-**Know when a change weakens a spec you care about.**
+**Know when a change removes or weakens your specs.**
 
 A green suite does not tell you that a spec was deleted, skipped or emptied. That happens easily when coding agents write the code: the quickest way to pass a failing spec is to weaken it.
 
-Tag the examples that matter:
-
-```ruby
-it "refuses an order over the credit limit", guard: true do
-  expect(order.submit).to be(false)
-  expect(order.errors).to include(:credit_limit)
-end
-```
-
-Then ask what your branch did to them:
+Ask what your branch did to them:
 
 ```console
-$ bundle exec spec_guard diff --base main
+$ bundle exec spec_guard diff --all --base main
 spec/models/order_spec.rb
-  12:3   N  the guarded example “refuses an order over the credit limit” lost 1 assertion   [proof/weakened]
+  2:1   N  “refuses an order over the credit limit” lost 1 assertion   [proof/weakened]
+  6:1   N  “refuses a closed account” is gone from this file   [proof/removed]
 
-compared with 4f2c1a9be07d: 1 notice to review
+compared with 4f2c1a9be07d: 2 notices to review
 ```
 
-That is all you need. There is nothing to configure, and it never loads your app: no Rails, no database.
-
-When you want more, the same tag can link a spec to a written promise, and you can build up [a guarded spec of your whole application](#a-written-spec-for-your-whole-app).
+There is nothing to tag or configure, and it never loads your app, so it needs no Rails and no database.
 
 ## Install
 
@@ -36,36 +26,47 @@ gem "spec_guard", group: :development, require: false
 
 It needs Ruby 3.3 or later, git and `tar`.
 
-## Guard the specs you care about
+## Go as far as you need
 
-Tag an example yourself, or by its line number:
+Each step works on its own. Stop at the first one that is enough.
 
-```bash
-bundle exec spec_guard tag spec/models/order_spec.rb:12
-```
+| Step | You do | You learn |
+| --- | --- | --- |
+| [1. Cover the whole suite](#1-cover-the-whole-suite) | Run one command | Which specs were removed, skipped, or lost assertions |
+| [2. Guard the specs you care about](#2-guard-the-specs-you-care-about) | Tag an example | That it changed in any way |
+| [3. Write down what your app promises](#3-write-down-what-your-app-promises) | Add a sentence for each promise | That a promise has no working spec, or was reworded |
+| [4. Plan before you build](#4-plan-before-you-build) | Write the promises first | What is still to build |
 
-A tag on a `describe` or `context` guards every example inside it. `:guard` works too, and `guard: false` leaves one example out.
+## 1. Cover the whole suite
 
-`diff` compares your working copy with an earlier revision, and tells you when a guarded example:
+`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, is now skipped, or lost assertions. It says nothing about new examples, other edits, or an example that moved whole to another file.
 
-- is gone, or lost its tag
-- is now skipped
-- lost assertions
-- changed in any other way
+`--base main` compares with the point where your branch left `main`. The default is your last commit.
 
-It says nothing about new examples, comments, blank lines, or an example that moved whole to another file. `--base main` compares with the point where your branch left `main`. The default is your last commit.
-
-A notice is something for a person to look at, so `diff` exits 0. Use `--strict` to exit 1 instead.
+A notice is something for a person to look at, so `diff` exits 0. Add `--strict` to exit 1 instead. To leave an example out, tag it `guard: false`.
 
 **What it cannot see:** `diff` reads the example itself. A change to a `let`, a `before` block, a shared example or a helper is not reported.
 
-Because the tag is ordinary RSpec metadata, `rspec --tag guard` runs the examples you guard.
+## 2. Guard the specs you care about
 
-## A written spec for your whole app
+Some specs matter enough that you want to hear about any change to them, such as an expected value that went from 100 to 1000. Tag those:
 
-A guarded example says what must stay true. It does not say why, or what else was promised. A capability doc does: it lists the promises that one part of your app makes, and names the specs that prove each one.
+```ruby
+it "refuses an order over the credit limit", guard: true do
+  expect(order.submit).to be(false)
+  expect(order.errors).to include(:credit_limit)
+end
+```
 
-You never edit these files by hand. Commands do it:
+You can also tag by line number, with `spec_guard tag spec/models/order_spec.rb:12`. A tag on a `describe` or `context` guards every example inside it. Without `--all`, `diff` reports only the guarded examples.
+
+The tag is ordinary RSpec metadata, so `rspec --tag guard` runs just those examples.
+
+## 3. Write down what your app promises
+
+A guarded example says what must stay true. It does not say why, or what else was promised. A **capability doc** does. It lists the promises that one part of your app makes, called **clauses**, and names the spec files that prove each one. Do this for every part, and you have a guarded spec of your whole application.
+
+You never edit these files by hand. Write the clause, tag the example that proves it, and let `sync` record the file:
 
 ```console
 $ bundle exec spec_guard add orders "An order never exceeds the credit limit."
@@ -114,27 +115,7 @@ bundle exec spec_guard supersede 'orders#I1' "An order can exceed the limit once
 
 The old clause stays on record, marked as superseded, and the new one gets a new id. Every command that changes a promise or a status adds its own history entry, with your `--why` if you give one. Here the command also lists the examples to change and retag.
 
-### Commands
-
-| Command | What it does |
-| --- | --- |
-| `diff` | Report what a change did to the guarded specs |
-| `tag FILE:LINE [CLAUSE]` | Guard the example on that line |
-| `check` | Check that every written clause is proven |
-| `proofs [SCOPE]` | List the examples that prove each clause |
-| `add CAPABILITY TEXT` | Write a new clause, and its doc if there is none |
-| `plan CLAUSE FILE TEXT` | Plan a case that will prove a clause, as an empty example |
-| `supersede CLAUSE TEXT` | Replace a clause, keeping the old one on record |
-| `retire CLAUSE` | Withdraw a clause, keeping it on record |
-| `reword CLAUSE TEXT` | Change a clause that is not merged yet |
-| `remove CLAUSE` | Take out a clause that is not merged yet |
-| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags |
-| `status CAPABILITY STATUS` | Set the status of a capability |
-| `history CAPABILITY TEXT` | Add an entry to a capability's history |
-
-`spec_guard <command> --help` lists the options. `check`, `diff` and `proofs` take `--format json`. Each command exits 0 when all is well, 1 when a check failed, and 2 when it could not run.
-
-### Plan before you build
+## 4. Plan before you build
 
 A capability doc can also say what you intend to build. Agree on the promises, and on the cases that will prove them, before any code exists:
 
@@ -185,19 +166,40 @@ If you also write plans as documents, `--plan docs/plans/cancellations.md` recor
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0 # diff needs the history
-- run: bundle exec spec_guard check # only with capability docs
-- run: bundle exec spec_guard diff --base origin/main
+- run: bundle exec spec_guard diff --all --base origin/main
+- run: bundle exec spec_guard check # from step 3 on
 ```
 
-Run both if you have capability docs. `check` stays green when a clause goes from two proofs to one, and `diff` reports it.
+From step 3 on, run both. `check` stays green when a clause goes from two proofs to one, and `diff` reports it.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `diff` | Report the specs that a change removed or weakened |
+| `tag FILE:LINE [CLAUSE]` | Guard the example on that line |
+| `check` | Check that every written clause is proven |
+| `proofs [SCOPE]` | List the examples that prove each clause |
+| `add CAPABILITY TEXT` | Write a new clause, and its doc if there is none |
+| `plan CLAUSE FILE TEXT` | Plan a case that will prove a clause, as an empty example |
+| `supersede CLAUSE TEXT` | Replace a clause, keeping the old one on record |
+| `retire CLAUSE` | Withdraw a clause, keeping it on record |
+| `reword CLAUSE TEXT` | Change a clause that is not merged yet |
+| `remove CLAUSE` | Take out a clause that is not merged yet |
+| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags |
+| `status CAPABILITY STATUS` | Set the status of a capability |
+| `history CAPABILITY TEXT` | Add an entry to a capability's history |
+
+`spec_guard <command> --help` lists the options. `check`, `diff` and `proofs` take `--format json`. Each command exits 0 when all is well, 1 when a check failed, and 2 when it could not run.
 
 ## Settings
 
 All optional, in `.spec_guard.yml`:
 
 ```yaml
-docs: docs/capabilities # where the capability docs are
+all: false              # true: `diff` always covers the whole suite
 specs: spec             # where the specs are
+docs: docs/capabilities # where the capability docs are
 tag: guard              # guard or intent: what `tag` writes for a clause
 require_plan: false     # true: an amending doc must name its plan
 ```

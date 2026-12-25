@@ -9,10 +9,12 @@ module SpecGuard
   # Read with Prism and never run, so the reports need no database and no Rails.
   class SpecFile
     # `digest` changes when what the example does changes. Comments, blank lines,
-    # indentation and the tags themselves do not count.
-    Example = Data.define(:path, :line, :name, :references, :guarded, :skipped, :unwritten, :assertions,
-                          :digest) do
+    # indentation and the tags themselves do not count. `body` is the same without
+    # the description. `guard: false` makes an example exempt.
+    Example = Data.define(:path, :line, :name, :references, :guarded, :exempt, :skipped, :unwritten, :assertions,
+                          :digest, :body) do
       alias_method :guarded?, :guarded
+      alias_method :exempt?, :exempt
       alias_method :skipped?, :skipped
       alias_method :unwritten?, :unwritten
 
@@ -104,10 +106,11 @@ module SpecGuard
     end
 
     def example(call, groups, references)
-      guarded = references.any? || [call, *groups.reverse].map(&:guard).find { |setting| !setting.nil? } || false
-      Example.new(path: path, line: call.line, name: call.description, references: references.uniq, guarded: guarded,
+      setting = [call, *groups.reverse].map(&:guard).find { |guard| !guard.nil? }
+      Example.new(path: path, line: call.line, name: call.description, references: references.uniq,
+                  guarded: references.any? || setting == true, exempt: references.empty? && setting == false,
                   skipped: [call, *groups].any?(&:skipped?), unwritten: call.unwritten?,
-                  assertions: assertions(call), digest: guarded ? digest(call) : nil)
+                  assertions: assertions(call), **digests(call))
     end
 
     def assertions(call)
@@ -118,9 +121,10 @@ module SpecGuard
       counter.count
     end
 
-    def digest(call)
-      arguments = call.untagged_arguments.map(&:slice)
-      Digest::SHA256.hexdigest([*arguments, *code_lines(call)].join("\n"))
+    def digests(call)
+      body = code_lines(call).join("\n")
+      { digest: Digest::SHA256.hexdigest([*call.untagged_arguments.map(&:slice), body].join("\n")),
+        body: Digest::SHA256.hexdigest(body) }
     end
 
     # The block's code with comments, blank lines and the example's own

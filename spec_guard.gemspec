@@ -8,10 +8,10 @@ Gem::Specification.new do |spec|
   spec.authors = ["Chris Bellairs"]
   spec.email = ["chris@pitchd.ai"]
 
-  spec.summary = "Guards the RSpec examples you care about."
-  spec.description = "Tag an RSpec example with guard: true, and SpecGuard reports when a change removes, skips or " \
-                     "weakens it. Can also keep a written spec of your whole app, with every promise proven by a " \
-                     "guarded example."
+  spec.summary = "Know when a change removes or weakens your RSpec examples."
+  spec.description = "Compares your specs with an earlier revision and reports the examples that were removed, " \
+                     "skipped or lost assertions. Tag the ones that matter most to hear about any change, or keep a " \
+                     "written spec of your whole app with every promise proven by an example."
   spec.homepage = "https://github.com/pitch-sourcery/spec_guard"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.3"

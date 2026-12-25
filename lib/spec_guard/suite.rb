@@ -3,7 +3,7 @@
 require_relative "spec_file"
 
 module SpecGuard
-  # Every spec file in a project that carries a tag.
+  # The spec files of a project.
   class Suite
     TAGGED = /\b(?:guard|intent)\b/
 
@@ -15,6 +15,11 @@ module SpecGuard
 
     # The guarded examples.
     def examples = @examples ||= tagged_files.flat_map(&:examples).select(&:guarded?)
+
+    # The rest, except for those marked `guard: false`.
+    def unguarded
+      @unguarded ||= paths.flat_map { |path| file(path).examples }.reject { |item| item.guarded? || item.exempt? }
+    end
 
     # The tags that name a clause.
     def tags = @tags ||= tagged_files.flat_map(&:tags)
@@ -40,10 +45,13 @@ module SpecGuard
 
     # Most spec files carry no tag, so only the ones that mention one are parsed.
     def tagged_files
-      @tagged_files ||= Dir.glob("**/*_spec.rb", base: File.join(@root, @directory)).filter_map do |name|
-        relative = File.join(@directory, name)
-        file(relative) if TAGGED.match?(File.read(File.join(@root, relative), encoding: "UTF-8").scrub)
+      @tagged_files ||= paths.filter_map do |path|
+        file(path) if TAGGED.match?(File.read(File.join(@root, path), encoding: "UTF-8").scrub)
       end
+    end
+
+    def paths
+      @paths ||= Dir.glob("**/*_spec.rb", base: File.join(@root, @directory)).map { |name| File.join(@directory, name) }
     end
   end
 end

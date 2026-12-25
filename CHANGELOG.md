@@ -6,6 +6,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 
 ### New
 
+- `diff --all` covers the whole suite with no tags. It reports examples that were removed, skipped, or lost assertions.
 - `guard: true` guards an example with no capability doc. It also works on a group, and as `:guard`.
 - `guard: "orders#I2"` names a clause, the same as `intent: "orders#I2"`.
 - `plan` writes a case that is still to be built, as an empty example, and names its file in the doc. A doc can then say what to build before any code exists.

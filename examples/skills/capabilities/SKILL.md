@@ -61,7 +61,7 @@ spec_guard sync
 | Command | Answers |
 |---|---|
 | `spec_guard check` | Is every clause proven, and does every tag name a live clause? Fails on an offence. |
-| `spec_guard diff --base main` | What did this branch do to guarded examples and clauses? |
+| `spec_guard diff --all --base main` | What did this branch do to the specs and the clauses? |
 | `spec_guard proofs 'orders#I2'` | Which examples prove this clause? |
 
 `check` is content with one tagged example in each file, so count the cases with `proofs`. It says nothing about `guard: true`, which only `diff` covers.

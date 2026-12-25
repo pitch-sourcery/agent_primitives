@@ -10,41 +10,66 @@ module SpecGuard
         @project = after
       end
 
+      # The guarded examples: any change to them counts.
       def findings = standalone + linked
 
+      # The rest of the suite. An edit is everyday work, so only a loss counts. One
+      # that shares neither name nor code with an old example did not replace it.
+      def unguarded
+        now = everything(@after).group_by(&:path)
+        notices = @before.unguarded.group_by(&:path).flat_map do |path, was|
+          candidates = now.fetch(path, []).reject { |example| example.guarded? && guarded_before?(example) }
+          match(was, candidates).filter_map do |old, new|
+            describe(old, new || moved(old, arrivals), "“#{Wording.excerpt(old.title)}”")
+          end
+        end
+        notices.reject { |notice| notice.code == "proof/changed" }
+      end
+
       private
+
+      def everything(suite) = suite.examples + suite.unguarded
 
       # Examples guarded with `guard: true`. One that moved whole to another file,
       # or that now names a clause as well, is still guarded.
       def standalone
         now = @after.examples.group_by(&:path)
         @before.examples.select(&:standalone?).group_by(&:path).flat_map do |path, was|
-          candidates = now.fetch(path, []).reject { |example| already_linked?(example) }
+          candidates = now.fetch(path, []).reject { |example| !example.standalone? && linked_before?(example) }
           pair(was, candidates).filter_map do |old, new|
-            new ||= moved(old)
-            describe(old, new, "the guarded example “#{Wording.excerpt(old.title)}”")
+            describe(old, new || moved(old, guarded_arrivals), "the guarded example “#{Wording.excerpt(old.title)}”")
           end
         end
       end
 
-      # Proves a clause, and did before, so it is not what a plain guard became.
-      def already_linked?(example)
-        return false if example.standalone?
-
+      # Whether an example of this name or code was already there with its tag, and
+      # so is not what another example became.
+      def linked_before?(example)
         @linked_before ||= @before.examples.reject(&:standalone?).group_by(&:path)
-        @linked_before.fetch(example.path, []).any? { |old| old.digest == example.digest || old.name == example.name }
+        same?(example, @linked_before)
       end
 
-      def moved(old)
+      def guarded_before?(example)
+        @guarded_before ||= @before.examples.group_by(&:path)
+        same?(example, @guarded_before)
+      end
+
+      def same?(example, earlier)
+        earlier.fetch(example.path, []).any? { |old| old.digest == example.digest || old.name == example.name }
+      end
+
+      def moved(old, arrivals)
         arrivals.find { |example| example.digest == old.digest && example.path != old.path }
       end
 
-      # Guarded examples that were not in their file before.
-      def arrivals
-        @arrivals ||= begin
-          places = @before.examples.to_set { |example| [example.path, example.digest] }
-          @after.examples.reject { |example| places.include?([example.path, example.digest]) }
-        end
+      # Examples that were not in their file before.
+      def arrivals = @arrivals ||= added(everything(@before), everything(@after))
+
+      def guarded_arrivals = @guarded_arrivals ||= added(@before.examples, @after.examples)
+
+      def added(was, now)
+        places = was.to_set { |example| [example.path, example.digest] }
+        now.reject { |example| places.include?([example.path, example.digest]) }
       end
 
       # Examples that prove a clause, compared file by file. Proof of a clause
@@ -60,23 +85,28 @@ module SpecGuard
         end
       end
 
-      # Matches each example with what it became: the same code first, then the
-      # same name, then whatever is left in order, so that a rename reads as a
-      # change. An example with no match is paired with nil.
+      # Matches each example with what it became. What is left is matched in order,
+      # so that a rewrite of a guarded example reads as a change.
       def pair(was, now)
+        pairs = match(was, now)
+        remaining = now - pairs.map(&:last)
+        pairs.map { |old, new| [old, new || remaining.shift] }
+      end
+
+      # The same code first, then the same name, then the same body under a new
+      # name. An example with no match is paired with nil.
+      def match(was, now)
         remaining = now.dup
         pairs = {}.compare_by_identity
-        %i[digest name].each do |trait|
+        %i[digest name body].each do |trait|
           was.each do |old|
-            next if pairs.key?(old)
+            next if pairs.key?(old) || old.public_send(trait).nil?
 
-            index = remaining.index do |new|
-              !old.public_send(trait).nil? && new.public_send(trait) == old.public_send(trait)
-            end
+            index = remaining.index { |new| new.public_send(trait) == old.public_send(trait) }
             pairs[old] = remaining.delete_at(index) if index
           end
         end
-        was.map { |old| [old, pairs.fetch(old) { remaining.shift }] }
+        was.map { |old| [old, pairs[old]] }
       end
 
       def describe(old, new, subject)
@@ -94,7 +124,7 @@ module SpecGuard
       def removed(old, subject)
         line = @after.file(old.path) ? old.line : 1
         Finding.new(severity: :notice, path: old.path, line: line, code: "proof/removed",
-                    message: "#{subject} is gone from this file, or lost its tag")
+                    message: "#{subject} is gone from this file#{', or lost its tag' if old.guarded?}")
       end
 
       def notice(example, code, message)

@@ -36,7 +36,7 @@ module SpecGuard
       return if guarded?
 
       raise Error, "nothing is guarded: add `guard: true` to an example in #{config.specs}/, " \
-                   "or write a clause with `spec_guard add`"
+                   "or cover the whole suite with `spec_guard diff --all`"
     end
   end
 end

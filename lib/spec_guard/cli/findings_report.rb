@@ -28,12 +28,8 @@ module SpecGuard
         end
 
         findings(result.findings)
-        summary = if result.clean?
-                    "no guarded spec got weaker"
-                  else
-                    "#{Wording.count(result.findings.size,
-                                     'notice')} to review"
-                  end
+        summary = "no #{'guarded ' unless result.all}spec got weaker"
+        summary = "#{Wording.count(result.findings.size, 'notice')} to review" unless result.clean?
         @output.puts "compared with #{result.base[0, 12]}: #{summary}"
       end
 

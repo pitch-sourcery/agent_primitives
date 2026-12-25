@@ -21,7 +21,7 @@ module SpecGuard
     end
 
     COMMANDS = {
-      "diff" => Command.new("", "report what a change did to the guarded specs", %i[base strict format]),
+      "diff" => Command.new("", "report the specs that a change removed or weakened", %i[base all strict format]),
       "tag" => Command.new("FILE:LINE [CLAUSE]", "guard the example on that line", []),
       "check" => Command.new("", "check that every written clause is proven", %i[format]),
       "proofs" => Command.new("[SCOPE]", "list the examples that prove each clause", %i[since format]),
@@ -39,6 +39,7 @@ module SpecGuard
 
     OPTIONS = {
       base: ["--base REF", "compare with this revision (default: HEAD)"],
+      all: ["--[no-]all", "cover every example, tagged or not"],
       strict: ["--strict", "exit 1 when there is anything to report"],
       since: ["--since REF", "only what is in spec files changed since this revision"],
       format: ["--format FORMAT", %w[text json], "text (default) or json"],
@@ -126,8 +127,8 @@ module SpecGuard
       OK
     end
 
-    def diff(base: "HEAD", strict: false, format: "text")
-      result = Diff.new(project, base: base).call
+    def diff(strict: false, format: "text", **)
+      result = Diff.new(project, **).call
       FindingsReport.new(@output).diff(result, format: format)
       strict && !result.clean? ? FAILED : OK
     end

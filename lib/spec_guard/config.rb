@@ -4,11 +4,11 @@ require "yaml"
 
 module SpecGuard
   # Settings from `.spec_guard.yml` in the project root. Every key is optional.
-  Config = Data.define(:docs, :specs, :tag, :require_plan)
+  Config = Data.define(:docs, :specs, :tag, :require_plan, :all)
 
   class Config # :nodoc:
     FILE = ".spec_guard.yml"
-    DEFAULTS = { docs: "docs/capabilities", specs: "spec", tag: "guard", require_plan: false }.freeze
+    DEFAULTS = { docs: "docs/capabilities", specs: "spec", tag: "guard", require_plan: false, all: false }.freeze
     TAGS = %w[guard intent].freeze
 
     def self.load(root)
@@ -29,7 +29,9 @@ module SpecGuard
     def initialize(**settings)
       settings = DEFAULTS.merge(settings)
       raise Error, "#{FILE}: tag must be guard or intent" unless TAGS.include?(settings[:tag])
-      raise Error, "#{FILE}: require_plan must be true or false" unless [true, false].include?(settings[:require_plan])
+
+      unclear = settings.slice(:require_plan, :all).find { |_, value| value != true && value != false }
+      raise Error, "#{FILE}: #{unclear.first} must be true or false" if unclear
 
       super(**settings, docs: folder(settings[:docs]), specs: folder(settings[:specs]))
     end

@@ -744,4 +744,83 @@ RSpec.describe SpecGuard::Diff do
       expect { diff }.to raise_error(SpecGuard::Error, /not a git repository/)
     end
   end
+
+  describe "the whole suite, with `all`" do
+    let(:path) { "spec/models/order_spec.rb" }
+    let(:body) do
+      <<~SPEC
+        RSpec.describe Order do
+          it("ships") { expect(1).to eq(1) }
+          it("bills") { expect(2).to eq(2) }
+          it("prints", guard: false) { expect(3).to eq(3) }
+          it("refuses", guard: true) { expect(4).to eq(4) }
+        end
+      SPEC
+    end
+
+    def all = described_class.new(project, all: true).call.findings.map { |finding| [finding.code, finding.message] }
+
+    before do
+      init_repository
+      write path, body
+      commit
+    end
+
+    {
+      "an edit" => ["eq(1)", "eq(5)"],
+      "a new name" => %w[ships sends],
+      "a new tag" => ['"ships"', '"ships", guard: true'],
+      "a new example" => ["  it(\"ships", "  it(\"new\") { expect(6).to eq(6) }\n  it(\"ships"],
+      "the loss of an example with `guard: false`" => [/^.*prints.*\n/, ""]
+    }.each do |change, (from, to)|
+      it "says nothing about #{change}" do
+        write path, body.sub(from, to)
+
+        expect(all).to be_empty
+      end
+    end
+
+    it "notices an example that is gone, even when another takes its place" do
+      write path, body.sub(/^.*ships.*$/, '  it("sings") { expect(7).to eq(7) }')
+
+      expect(all).to eq([["proof/removed", "“ships” is gone from this file"]])
+    end
+
+    it "notices an example that is skipped or lost assertions" do
+      write path, body.sub('it("ships")', 'xit("ships")').sub("expect(2).to eq(2)", "true")
+
+      expect(all.map(&:first)).to eq(["proof/skipped", "proof/weakened"])
+    end
+
+    it "still notices any change to a guarded example" do
+      write path, body.sub("eq(4)", "eq(5)")
+
+      expect(all.map(&:first)).to eq(["proof/changed"])
+    end
+
+    it "follows an example that moved whole to another file" do
+      write path, body.sub(/^.*ships.*\n/, "")
+      write "spec/models/shipping_spec.rb", "RSpec.describe(1) do\n  it(\"ships\") { expect(1).to eq(1) }\nend\n"
+
+      expect(all).to be_empty
+    end
+
+    it "needs no tag, and can be the default" do
+      write path, 'it("ships") { expect(1).to eq(1) }'
+      commit
+      expect(spec_guard("diff").first).to eq(2)
+      expect(spec_guard("diff", "--all")).to match([0, /no spec got weaker/, ""])
+
+      write ".spec_guard.yml", "all: true\n"
+      expect(spec_guard("diff").first).to eq(0)
+      expect(spec_guard("diff", "--no-all").first).to eq(2)
+    end
+
+    it "refuses when there is nothing to compare" do
+      delete path
+      commit
+
+      expect(spec_guard("diff", "--all")).to match([2, "", %r{no examples in spec/}])
+    end
+  end
 end
