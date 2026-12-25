@@ -17,8 +17,10 @@ module SpecGuard
     HARMLESS = %w[require require_relative pending skip].freeze
     # These only change who can call the methods after them, or in their brackets.
     VISIBILITY = %w[private public protected module_function].freeze
-    # What an `around` calls on its example to run it.
-    RUNNERS = %w[run call to_proc method tap then].freeze
+    # What an `around` can ask its example without running it.
+    READERS = %w[metadata description full_description id location location_rerun_argument file_path example_group
+                 example_group_instance exception execution_result pending pending? skip skipped? reporter clock
+                 inspect_output inspect to_s class is_a? nil? respond_to? object_id == ! []].freeze
 
     # The statements that give something a name, or may.
     NAMED = [Prism::CallNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode,
@@ -27,15 +29,17 @@ module SpecGuard
     attr_reader :definitions
 
     # `macros` holds the methods of the file. The value is true for one that only
-    # defines examples, so that another call of it is only growth.
-    def self.read(source, node, macros: {})
-      reader = new(source, macros)
+    # defines examples, so that another call of it is only growth. `shared` gives the
+    # definitions of the shared group that a call names, or nil when it is not here.
+    def self.read(source, node, macros: {}, shared: ->(_call) {})
+      reader = new(source, macros, shared)
       node&.accept(reader)
       reader.definitions
     end
 
-    def initialize(source, macros)
+    def initialize(source, macros, shared)
       super()
+      @shared = shared
       @macros = macros
       @source = source
       @definitions = []
@@ -48,6 +52,8 @@ module SpecGuard
     end
 
     def visit_call_node(node)
+      return merge(node) if Inclusion.merged?(node)
+
       call = RspecCall.from(node)
       return shared(call) if call
 
@@ -76,6 +82,17 @@ module SpecGuard
 
     private
 
+    # `include_context` and `include_examples` bring in what the group defines.
+    def merge(node)
+      found = @shared.call(node)
+      return add("`#{first_line(node).sub(/\s+do\z/, '')}`", node, [node], always: true) if found.nil?
+
+      @definitions.concat(found)
+      node.block&.accept(self)
+      options = node.arguments.arguments.drop(1)
+      add("the options of `#{node.name}`", node, options, always: true) if found.any? && options.any?
+    end
+
     def own(node, name)
       case name
       when *HARMLESS then nil
@@ -90,8 +107,6 @@ module SpecGuard
     def growth?(name) = @macros.fetch(name) { name.start_with?("it_") }
 
     def title(node)
-      return first_line(node).sub(/\s+do\z/, "") if node.name == :include_context
-
       node.receiver.is_a?(Prism::ConstantReadNode) ? "#{node.receiver.slice}.#{node.name}" : node.name.to_s
     end
 
@@ -119,19 +134,12 @@ module SpecGuard
     # A class or module may be one from the app, opened again, so everything in it
     # counts. Its methods stand apart, because most examples do not call them all.
     def container(kind, node, parts)
-      methods, rest = if node.body.is_a?(Prism::StatementsNode)
-                        node.body.body.partition do |part|
-                          method?(part)
-                        end
-                      else
-                        [[], [node.body]]
-                      end
+      body = node.body.is_a?(Prism::StatementsNode) ? node.body.body : [node.body]
+      methods, rest = body.partition { |part| part.is_a?(Prism::DefNode) }
       add("#{kind} `#{node.constant_path.slice}`", node, parts + rest, names: [first_part(node.constant_path)],
                                                                        always: true)
       methods.each { |part| method(part, names: [part.name.to_s, ".#{part.name}"], always: true) }
     end
-
-    def method?(node) = node.is_a?(Prism::DefNode)
 
     def first_part(path) = path.slice.delete_prefix("::").split("::").first
 
@@ -176,7 +184,7 @@ module SpecGuard
 
     # Whether the example is run or handed on, and not only asked for its name.
     def mentions?(names, example)
-      asked = names.count { |name| name.start_with?("#{example}.") && !RUNNERS.include?(name.split(".").last) }
+      asked = names.count { |name| name.start_with?("#{example}.") && READERS.include?(name.split(".").last) }
       names.count(example) > asked
     end
 
@@ -185,8 +193,7 @@ module SpecGuard
 
       # With metadata, it can apply to groups that do not name it.
       add("the shared group “#{call.description}”", call.node, [call.block],
-          names: ["shared #{call.description}"], always: call.metadata.any?,
-          provides: self.class.read(@source, call.block.body).flat_map(&:names))
+          names: ["shared #{call.description}"], always: call.metadata.any?)
     end
 
     def literal(node)

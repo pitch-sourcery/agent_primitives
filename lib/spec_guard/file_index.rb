@@ -12,7 +12,7 @@ module SpecGuard
     Use = Data.define(:node, :within)
 
     # Ruby calls these itself.
-    CALLBACKS = %i[included extended inherited prepended].freeze
+    CALLBACKS = %i[included extended inherited prepended initialize].freeze
 
     attr_reader :methods
 
@@ -22,6 +22,8 @@ module SpecGuard
       @repeated = {}.compare_by_identity
       @symbols = CALLBACKS.to_h { |name| [name.to_s, true] }
       @uses = []
+      @groups = []
+      @sent = false
       @methods = []
       @around = []
     end
@@ -29,6 +31,8 @@ module SpecGuard
     def visit_call_node(node)
       call = RspecCall.from(node)
       @calls[node.name] << node
+      @groups << call if call&.shared?
+      @sent = true if sent?(node)
       @repeated[node] = true if @around.include?(:block)
       @uses << Use.new(node: node, within: @around.grep(String).last) if use?(call)
       @around.push(kind(call, node))
@@ -48,7 +52,16 @@ module SpecGuard
     # How often a method is called, or nil when that cannot be counted.
     def times(name)
       calls = calls(name)
-      calls.size unless calls.any? { |node| @repeated[node] } || (calls.empty? && @symbols[name.to_s])
+      calls.size unless calls.any? { |node| @repeated[node] } || (calls.empty? && (@sent || @symbols[name.to_s]))
+    end
+
+    # The shared group that a call runs, when it is in this file. When several have
+    # the name, the last one before the call that is not in a group of its own.
+    def shared_group(node)
+      name = Inclusion.name(node)
+      @groups.reverse.find do |group|
+        group.description == name && group.node.location.end_offset <= node.location.start_offset
+      end
     end
 
     # The calls that may run the shared group with this name.
@@ -61,6 +74,12 @@ module SpecGuard
 
     # Not a call that defines something, nor one inside an example.
     def use?(call) = (call.nil? || call.inclusion?) && !@around.include?(:example)
+
+    # Whether it calls a method whose name is only known at run time.
+    def sent?(node)
+      name = node.arguments&.arguments&.first
+      Names::SENDERS.include?(node.name) && !name.nil? && !RspecCall::NAMED.include?(name.class)
+    end
 
     # What a call puts around the code in its block.
     def kind(call, node)

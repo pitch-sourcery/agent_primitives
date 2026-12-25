@@ -14,11 +14,11 @@ module SpecGuard
       # The pairs that share a trait.
       def alike(was, now)
         pairs = {}.compare_by_identity
+        renamed = renames(was, now)
         TRAITS.each do |traits|
-          free = (now - pairs.values).group_by { |new| values(new, traits) }
+          free = (now - pairs.values).group_by { |new| values(new, traits) }.select { |sought, _| sought.all? }
           (was - pairs.keys).each do |old|
-            sought = values(old, traits)
-            new = free[sought]&.shift if sought.all?
+            new = take(free.fetch(values(old, traits), [])) { |other| stayed?(old, other, renamed) }
             pairs[old] = new if new
           end
         end
@@ -37,10 +37,31 @@ module SpecGuard
       # that are new in their file, by digest. Each stands for one.
       def moved(pairs, arrivals)
         pairs.map do |old, new|
-          same = new ? [] : arrivals.fetch(old.digest, [])
-          index = same.index { |other| other.path != old.path }
-          [old, index ? same.delete_at(index) : new]
+          [old, new || take(arrivals.fetch(old.digest, [])) do |other|
+            other.path != old.path && same_setting?(old, other)
+          end]
         end
+      end
+
+      # Many examples share a line such as `it { is_expected.to be_valid }`. The same
+      # line in another group is the same example when its setup came along, or when
+      # the group itself was renamed.
+      def stayed?(old, new, renamed)
+        same_setting?(old, new) || [old, new].all? { |example| renamed.include?(example.place) }
+      end
+
+      # The groups that are there on one side only.
+      def renames(was, now)
+        old, new = [was, now].map { |list| list.to_set(&:place) }
+        old ^ new
+      end
+
+      def same_setting?(old, new) = old.place == new.place || old.setup_digest == new.setup_digest
+
+      # Takes the first one that will do off the list.
+      def take(list, &)
+        index = list.index(&)
+        list.delete_at(index) if index
       end
 
       def values(example, traits) = traits.map { |trait| example.public_send(trait) }

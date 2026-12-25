@@ -6,6 +6,7 @@ module SpecGuard
   # The spec files of a project.
   class Suite
     INCLUSION = Regexp.union(Inclusion::ALL)
+    FOCUS = /\b#{Regexp.union(RspecCall::FOCUSED)}\b/
     TAGGED = /\b(?:guard|intent)\b/
 
     def initialize(root, directory)
@@ -51,6 +52,14 @@ module SpecGuard
       @files.fetch(relative) do
         @files[relative] = (SpecFile.new(relative, read(relative)) if File.file?(File.join(@root, relative)))
       end
+    rescue SystemStackError
+      raise Error, "#{relative} is nested too deeply to read"
+    end
+
+    # The examples and groups marked to run without the rest.
+    def focused
+      paths.select { |path| FOCUS.match?(read(path).scrub) }
+           .flat_map { |path| file(path).calls.select(&:focused?).map { |call| [path, call] } }
     end
 
     private

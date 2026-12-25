@@ -25,6 +25,7 @@ module SpecGuard
 
     def visit_statements_node(node)
       node.body.each do |statement|
+        @statements[statement] = true
         statement.accept(self)
         break if Reach.jumps?(statement)
       end
@@ -36,7 +37,10 @@ module SpecGuard
     end
     alias visit_unless_node visit_if_node
 
-    def visit_and_node(node) = node.left.accept(self)
+    def visit_and_node(node)
+      @statements[node.left] = true
+      node.left.accept(self)
+    end
     alias visit_or_node visit_and_node
 
     def visit_while_node(node) = node.predicate.accept(self)

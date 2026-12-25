@@ -196,6 +196,12 @@ RSpec.describe SpecGuard::CLI do
     expect(output).not_to include("spec_guard tag")
   end
 
+  it "names the file that is nested too deeply to read" do
+    write "spec/deep_spec.rb", "# guard\nx#{'.a' * 20_000}\n"
+
+    expect(run("check")).to match([2, %r{spec/deep_spec.rb is nested too deeply}])
+  end
+
   it "says so when it cannot tell what is merged" do
     git "branch", "-m", "develop"
 

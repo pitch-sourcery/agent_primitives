@@ -100,6 +100,20 @@ RSpec.describe SpecGuard::Check do
       "Adds = Module.new { def self.extended(base) = base.%s }; extend Adds",
     "in an inner group that takes back a skip" => "xdescribe(1) { describe(2, skip: false) { %s } }",
     "in a group that takes back its own skip" => "xdescribe(1, skip: false) { %s }",
+    "under an `around` that runs it through a gem" => "around { |example| example.run_with_retry retry: 3 }; %s",
+    "in a loop over a list that is built in steps" => "rows = [1]; rows = rows.map(&:to_s); rows.each { %s }",
+    "in a loop over a list that is emptied on a condition" => 'rows = [1]; rows = [] if ENV["X"]; rows.each { %s }',
+    "in a loop over a list with the name of an empty one elsewhere" =>
+      "describe(2) { it(3) { rows = []; rows } }; rows = Row.all; rows.each { %s }",
+    "in a loop over an empty list that is handed to a method" => "rows = []; fill(rows); rows.each { %s }",
+    "that uses a value called `pending`" => "include Orders; before { expect([pending, skip.to_a]) }; %s",
+    "whose `let!` that skips is replaced" =>
+      'let!(:rows) { skip "say which" }; describe(2) { let!(:rows) { [1] }; %s }',
+    "in a shared group whose `let` that skips is for who runs it to replace" =>
+      'shared_examples("s") { let(:row) { skip "say which" }; before { row }; %s }; ' \
+      'it_behaves_like("s") { let(:row) { 1 } }',
+    "in a method whose name is put together" => "def self.adds_one = %s; send(\"adds_\#{:one}\")",
+    "in a shared group that is sent" => 'shared_examples("s") { %s }; send(:include_examples, "s")',
     "with a hook that uses an empty constant" => "NONE = [].freeze; before { @all = NONE }; %s",
     "in a loop over a list that is filled later" => "rows = []; rows << 1; rows.each { %s }",
     "whose helper skips when it is called on a condition" =>

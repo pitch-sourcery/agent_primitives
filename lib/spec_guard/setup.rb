@@ -10,29 +10,37 @@ module SpecGuard
     class Scope
       attr_reader :always
 
-      def initialize(definitions)
+      def initialize(around, definitions)
+        @around = around
         @always = definitions.select(&:always?)
         @named = definitions.each_with_object({}) do |definition, named|
           definition.names.each { |name| (named[name] ||= []) << definition }
         end
       end
 
+      # Whether it is the shared group with this name.
+      def shared?(name) = @around.is_a?(RspecCall) && @around.shared? && @around.description == name
+
       def named(name) = @named.fetch(name, [])
     end
 
     IMPLICIT_SUBJECT = %w[is_expected should should_not].freeze
 
-    # `scopes` are those around the example, innermost first.
-    def initialize(node, scopes)
-      @node = node
+    attr_reader :scopes
+
+    # `scopes` are those around the example, innermost first. When it is `shared`,
+    # who runs it can replace what they define.
+    def initialize(nodes, scopes, shared: false)
+      @nodes = nodes
       @scopes = scopes
+      @shared = shared
     end
 
     def definitions
       @definitions ||= begin
         @found = {}.compare_by_identity
         @scopes.each_with_index do |scope, depth|
-          scope.always.each { |definition| follow(definition, depth) }
+          scope.always.each { |found| found.value? ? look_up(found.names.first, 0) : follow(found, depth) }
         end
         uses.uniq.each { |name| look_up(name, 0) }
         @found.keys
@@ -49,8 +57,11 @@ module SpecGuard
 
     # Whether the example is always skipped. `names` is what its own code always uses.
     def skips?(names)
-      definitions.any?(&:never?) ||
-        reached(names + running.flat_map(&:certain), &:certain).any? { |name| skip?(name) }
+      return true if definitions.any?(&:never?)
+
+      reached(names + running.flat_map do |found|
+        certain(found)
+      end) { |found| certain(found) }.any? { |name| skip?(name) }
     end
 
     # Whether a definition can keep the example from running.
@@ -58,8 +69,7 @@ module SpecGuard
 
     # Whether this is the `skip` or `pending` of RSpec, and not one of the file's own.
     def skip?(name)
-      Reach::SKIPS.include?(name) &&
-        definitions.none? { |found| found.names.include?(name) || found.provides.include?(name) }
+      Names::STOPS.include?(name) && definitions.none? { |found| found.names.include?(name.delete_prefix("!")) }
     end
 
     # How often the loops around the example run it, or nil when that is not known.
@@ -70,7 +80,9 @@ module SpecGuard
 
     private
 
-    def uses = @uses ||= Names.in([@node])
+    def uses = @uses ||= Names.in(@nodes)
+
+    def certain(found) = @shared && (found.value? || found.method?) ? [] : found.certain
 
     # What runs for the example without being called.
     def running = definitions.select { |found| found.always? && !found.method? }
@@ -79,7 +91,7 @@ module SpecGuard
     def reached(names)
       reached = Set.new
       names = names.dup
-      scope = Scope.new(definitions)
+      scope = Scope.new(nil, definitions)
       while (name = names.shift)
         next unless reached.add?(name)
 

@@ -10,14 +10,16 @@ module SpecGuard
   class Example
     attr_reader :path, :references
 
-    # `groups` are the groups around the call, outermost first.
-    def initialize(path:, source:, call:, groups:, references:, setup:)
+    # `groups` are the groups around the call, outermost first. `uses` finds what
+    # runs the shared group around it.
+    def initialize(path:, source:, call:, groups:, references:, setup:, uses:)
       @path = path
       @source = source
       @call = call
       @groups = groups
       @references = references.uniq
-      @setup = setup
+      @scoped = setup
+      @shared_uses = uses
       @setting = [call, *groups.reverse].map(&:guard).find { |guard| !guard.nil? }
     end
 
@@ -45,31 +47,42 @@ module SpecGuard
     # by that alone, so it is left out.
     def shared_groups = @groups.select { |group| group.shared? && group.plain? }.map(&:description)
 
+    # The nearest one.
+    def shared_group = shared_groups.last
+
+    # The scopes around it, innermost first.
+    def scopes = @scoped.scopes
+
+    # Those that are part of the nearest shared group.
+    def shared_scopes = @shared_scopes ||= scopes.take(1 + scopes.index { |scope| scope.shared?(shared_group) })
+
+    def node = @call.node
+
     def unwritten? = @call.unwritten?
 
     def skipped?
       return @skipped if defined?(@skipped)
 
-      @skipped = left_out? || @setup.skips?(@call.inclusion? ? [] : Certain.in([@call.body]))
+      @skipped = left_out? || @scoped.skips?(@call.inclusion? ? [] : Certain.in([@call.body]))
     end
 
     # The conditions in its own code that can skip it.
-    def own_skips = uses.count { |name| @setup.skip?(name) } + (@call.conditional? ? 1 : 0)
+    def own_skips = uses.count { |name| @scoped.skip?(name) } + (@call.conditional? ? 1 : 0)
 
     # The same, with those in what it depends on.
     def skips = own_skips + setup.count { |definition| skippable?(definition) }
 
-    def skippable?(definition) = @setup.skippable?(definition)
+    def skippable?(definition) = @scoped.skippable?(definition)
 
     # How often it runs, or nil when that is not known.
-    def cases = @setup.cases
+    def cases = @scoped.cases
 
-    # Whether it stands for the examples of a shared group, at this call.
-    def inclusion?(node) = @call.inclusion? && @call.node.equal?(node)
+    # Whether it stands for the examples of a shared group.
+    def inclusion? = @call.inclusion?
 
     # Its own, and those in the setup it uses. The first one in a method it calls
     # is counted as its own.
-    def assertions = own_assertions + @setup.assertions - helpers.map { |name| name.delete_prefix(".") }.uniq.size
+    def assertions = own_assertions + @scoped.assertions - helpers.map { |name| name.delete_prefix(".") }.uniq.size
 
     # Each call of a method that asserts counts as one.
     def own_assertions
@@ -87,7 +100,13 @@ module SpecGuard
     def body = @body ||= Digest::SHA256.hexdigest(@call.block ? @source.inside(@call.block) : "")
 
     # The definitions in the file that it depends on.
-    def setup = @setup.definitions
+    def setup = @setup ||= own_setup + @shared_uses.definitions(self)
+
+    # The same, without those of the places that run its shared group.
+    def own_setup = @scoped.definitions
+
+    # The same for any two examples with an equal setup.
+    def setup_digest = @setup_digest ||= Digest::SHA256.hexdigest(own_setup.map(&:text).sort.join("\0"))
 
     private
 
@@ -98,7 +117,7 @@ module SpecGuard
 
     # The methods it calls that assert something.
     def helpers
-      @helpers ||= uses & setup.select { |found| found.method? && found.assertions.positive? }.flat_map(&:names)
+      @helpers ||= uses & own_setup.select { |found| found.method? && found.assertions.positive? }.flat_map(&:names)
     end
   end
 end

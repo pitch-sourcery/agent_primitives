@@ -46,6 +46,11 @@ RSpec.describe SpecGuard::Diff::Examples do
       ["before { expect(1).to eq 2 }\n#{test}", "before(:each, :slow) { expect(1).to eq 2 }\n#{test}",
        "setup/weakened"],
     "a shared group that nothing includes" => [test, shared, "proof/unused"],
+    "another example with the focus" => ["#{test}\nit(\"b\") { }", "#{test}\nfit(\"b\") { }", "spec/focused"],
+    "another group with the focus" =>
+      ["#{test}\ndescribe(\"b\") { }", "#{test}\ndescribe(\"b\", :focus) { }", "spec/focused"],
+    "a case left out of a loop" => ["[1, 2].each { |z| #{test} }", "[1, 2].first(1).each { |z| #{test} }",
+                                    "setup/weakened"],
     "a condition around it" => [test, "#{test} if ENV[\"X\"]", "setup/weakened"],
     "a condition that is never met" => [test, "false and #{test}", "proof/skipped"],
     "a method that nothing calls" => [test, "def self.later\n  #{test}\nend", "proof/skipped"],

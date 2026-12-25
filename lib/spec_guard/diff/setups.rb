@@ -72,7 +72,7 @@ module SpecGuard
           gone = was
           added = now
         end
-        Change.new(label: label, was: gone, now: added, path: path)
+        Change.new(label: label, was: gone, now: added, path: path) unless gone.empty? && added.all?(&:growth?)
       end
 
       # The definitions in `list` that have no equal in `others`.

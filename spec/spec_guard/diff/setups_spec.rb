@@ -148,7 +148,7 @@ RSpec.describe SpecGuard::Diff::Setups do
 
     write "spec/order_spec.rb", body.sub("build(:user)", "nil").sub("  refuses :cash\n", "")
     expect(SpecGuard::Diff.new(project).call.findings.map(&:message))
-      .to eq(["the shared group “signed in” changed: 1 guarded example depends on it",
+      .to eq(["`let(:user)` changed: 1 guarded example depends on it",
               "the use of `refuses` lost 1 case: 1 example depends on it"])
   end
 end

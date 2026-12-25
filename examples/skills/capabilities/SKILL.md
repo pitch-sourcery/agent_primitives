@@ -73,6 +73,7 @@ spec_guard sync
 - **Expected in planned work** (`intent/deactivated`, `proof/changed`, `setup/changed`, `evaluation/moved`, `status/closed-out`): check it against what was asked, and report it.
 - **`setup/…`** is about a `let`, a hook or a helper that guarded examples in the same file use. Check that each of them can still fail for the same reason. A change in another file is not reported, so read those yourself.
 - **`spec/invalid`:** the file is not valid Ruby. Fix it and run `diff` again.
+- **`spec/focused`:** take the focus off again. With it, RSpec may run nothing else.
 - **`doc/unreadable`:** the file was edited by hand, or a merge kept both sides of a clause. Restore it from git and make the change with a command. After a merge, follow "Merging" below. If the fault was in the earlier revision, compare the clauses yourself.
 
 ## Merging

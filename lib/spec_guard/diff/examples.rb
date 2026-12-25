@@ -20,7 +20,7 @@ module SpecGuard
       def findings(all: false)
         found = standalone + linked
         found += unguarded if all
-        found + Setups.new(@pairs, @before, @after).findings + unreadable
+        found + Setups.new(@pairs, @before, @after).findings + focused + unreadable
       end
 
       private
@@ -148,6 +148,18 @@ module SpecGuard
 
         left_out = file.examples.any? { |example| example.exempt? && example.digest == old.digest }
         left_out ? "is now left out with `guard: false`" : gone
+      end
+
+      # With a common setting, RSpec then runs nothing else.
+      def focused
+        was = @before.focused.map { |_, call| call.description }
+        @after.focused.filter_map do |path, call|
+          next if was.include?(call.description)
+
+          Finding.new(severity: :notice, path: path, line: call.line, code: "spec/focused",
+                      message: "“#{Wording.excerpt(call.description || call.name)}” is now focused, so the other " \
+                               "examples may not run")
+        end
       end
 
       # Files that were compared, but only as far as they could be read.

@@ -18,7 +18,7 @@ module SpecGuard
     def loop(node)
       list = node.receiver && @lists.resolve(node.receiver)
       around(node, "the `#{node.name}` around it", [list, node.arguments, node.block.parameters],
-             cases: @lists.size(node))
+             cases: @lists.size(node), runs: !@lists.empty?(node))
     end
 
     # One branch of an `if` or `unless`.
@@ -34,11 +34,12 @@ module SpecGuard
 
     # A method that defines examples runs them once for each call of it.
     def method(node)
+      times = @index.times(node.name)
       around(node, "the use of `#{node.name}`", [node.parameters, *@index.calls(node.name)],
-             cases: @index.times(node.name))
+             cases: times, runs: times != 0)
     end
 
-    # The class a group describes, its metadata, and what includes a shared group.
+    # The class a group describes, and its metadata.
     def group(call)
       found = []
       if (subject = call.described)
@@ -49,8 +50,6 @@ module SpecGuard
         found << around(call.node, "the metadata of `#{call.name}`", call.metadata,
                         runs: call.conditional? ? nil : true)
       end
-      uses = call.shared? ? @index.uses(call.description).map(&:node) : []
-      found << around(uses.first, "the use of “#{call.description}”", uses) if uses.any?
       found
     end
 

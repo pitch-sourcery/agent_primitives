@@ -39,7 +39,7 @@ Each step works on its own. Stop at the first one that is enough.
 
 ## 1. Cover the whole suite
 
-`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file. It says nothing about new examples, other edits, or an example that moved whole to another file.
+`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file. An example or group that is newly focused is reported too, because RSpec may then run nothing else. It says nothing about new examples, other edits, or an example that moved whole to another file.
 
 `--base main` compares with the point where your branch left `main`. The default is your last commit.
 

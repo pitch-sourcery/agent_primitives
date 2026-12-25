@@ -21,6 +21,8 @@ module SpecGuard
     # that skip the example around them.
     BLOCK_EXAMPLES = %w[pending skip focus].freeze
 
+    FOCUSED = ["focus", *[*EXAMPLES, *GROUPS].grep(/\Af(?!eature)/)].freeze
+
     # What can stand before the call.
     RECEIVERS = [nil, "self", "RSpec", "::RSpec"].freeze
 
@@ -162,6 +164,14 @@ module SpecGuard
 
     # Skipped when the metadata says so at run time.
     def conditional? = left_out.value?(nil)
+
+    # Marked so that RSpec can run it without the rest.
+    def focused?
+      return false if inclusion?
+
+      FOCUSED.include?(name) || flags.any? { |flag| flag.unescaped == "focus" } ||
+        pairs.any? { |pair| key(pair) == "focus" && Reach.truth(pair.value) != false }
+    end
 
     # Named, but with no code to run yet.
     def unwritten? = example? && !inclusion? && (block.nil? || (block.is_a?(Prism::BlockNode) && body.nil?))

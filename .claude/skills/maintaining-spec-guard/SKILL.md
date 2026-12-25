@@ -10,7 +10,7 @@ description: >-
 | Change | Home |
 |---|---|
 | Reading spec files | `lib/spec_guard/rspec_call.rb`, `spec_file.rb`, `example_reader.rb`, `suite.rb`, `example.rb`, `assertion_counter.rb` |
-| What an example depends on in its file | `lib/spec_guard/definition_reader.rb`, `surroundings.rb`, `file_index.rb`, `inclusion.rb`, `names.rb`, `setup.rb`, `diff/setups.rb` |
+| What an example depends on in its file | `lib/spec_guard/definition_reader.rb`, `surroundings.rb`, `file_index.rb`, `inclusion.rb`, `shared_uses.rb`, `names.rb`, `setup.rb`, `diff/setups.rb` |
 | What always runs, and how often | `lib/spec_guard/reach.rb`, `certain.rb`, `lists.rb` |
 | Which example became which | `lib/spec_guard/diff/matching.rb` |
 | When two pieces of code count as equal | `lib/spec_guard/source.rb` |
