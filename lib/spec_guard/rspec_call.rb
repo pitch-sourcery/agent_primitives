@@ -38,9 +38,7 @@ module SpecGuard
 
       name = node.name.to_s
       if node.block.is_a?(Prism::BlockNode)
-        return :group if GROUPS.include?(name)
-
-        :example if EXAMPLES.include?(name) || BLOCK_EXAMPLES.include?(name)
+        GROUPS.include?(name) ? :group : (:example if (EXAMPLES + BLOCK_EXAMPLES).include?(name))
       elsif node.arguments && EXAMPLES.include?(name)
         :example
       end
@@ -99,11 +97,9 @@ module SpecGuard
       end
     end
 
+    # Skipped by its name, its metadata, a missing block or its body.
     def skipped?
-      name.start_with?("x") || %w[pending skip].include?(name) || block.nil? ||
-        flags.any? { |flag| skip?(flag.unescaped) } ||
-        pairs.any? { |pair| skip?(key(pair)) && !off?(pair.value) } ||
-        (example? && skip_statement?)
+      name.start_with?("x") || skip?(name) || block.nil? || skip_metadata? || (example? && skip_statement?)
     end
 
     # The arguments that are part of what the example says, tags left out.
@@ -138,6 +134,10 @@ module SpecGuard
     def off?(value) = value.is_a?(Prism::FalseNode) || value.is_a?(Prism::NilNode)
 
     def skip?(name) = %w[skip pending].include?(name)
+
+    def skip_metadata?
+      flags.any? { |flag| skip?(flag.unescaped) } || pairs.any? { |pair| skip?(key(pair)) && !off?(pair.value) }
+    end
 
     # An unconditional `skip` or `pending` in the body. One behind an `if` still
     # lets the example run somewhere.

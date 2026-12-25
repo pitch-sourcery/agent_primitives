@@ -61,16 +61,16 @@ RSpec.describe SpecGuard::CapabilityEditor do
 
         ## History
 
-        - 2026-12-25 — added.
+        - 2026-12-25 — added: I1.
       DOC
     end
 
-    it "adds a clause and changes nothing else" do
+    it "adds a clause and its history entry, and changes nothing else" do
       orders
       before = doc
 
       expect(editor.add("orders", "Yes").first).to eq("orders#I3  Yes")
-      expect(doc.lines - before.lines).to eq(["  - id: I3\n", "    clause: 'Yes'\n"])
+      expect(doc.lines - before.lines).to eq(["  - id: I3\n", "    clause: 'Yes'\n", "- 2026-12-25 — added: I3.\n"])
       expect(before.lines - doc.lines).to be_empty
       expect(project.capability("orders").clause("I3").text).to eq("Yes")
     end
@@ -144,8 +144,9 @@ RSpec.describe SpecGuard::CapabilityEditor do
 
   it "rewords a clause only while its doc is shaping" do
     orders(status: "shaping")
-    editor.reword(reference("orders#I2"), "A buyer can cancel an unshipped order.")
+    editor.reword(reference("orders#I2"), "A buyer can cancel an unshipped order.", why: "Clearer.")
     expect(project.capability("orders").clause("I2").text).to eq("A buyer can cancel an unshipped order.")
+    expect(project.capability("orders").history.last).to eq("2026-12-25 — reworded: I2. Clearer.")
 
     orders(status: "built")
     expect { editor.reword(reference("orders#I2"), "Another.") }.to raise_error(SpecGuard::Error, /supersede/)
@@ -201,6 +202,18 @@ RSpec.describe SpecGuard::CapabilityEditor do
   end
 
   describe "#status" do
+    it "records each change once, with its plan and its reason" do
+      orders
+      write "docs/plans/a.md", "# Plan\n"
+      write "spec/requests/orders_spec.rb", 'it("cancels", guard: "orders#I2") { expect(1).to eq(1) }'
+
+      2.times { editor.status("orders", "amending", plan: "docs/plans/a.md", why: "Finance asked.") }
+      2.times { editor.status("orders", "built") }
+
+      expect(project.capability("orders").history.drop(1))
+        .to eq(["2026-12-25 — amending: docs/plans/a.md. Finance asked.", "2026-12-25 — built: docs/plans/a.md."])
+    end
+
     it "makes a proven doc built, filling its lists and removing its plan" do
       orders(status: "amending\nplan: docs/plans/a.md")
       write "docs/plans/a.md", "# Plan\n"

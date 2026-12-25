@@ -118,12 +118,14 @@ module SpecGuard
         counts << Wording.count(@result.standalone.size, "other guarded example") if @result.standalone.any?
         counts << "in files changed since #{@result.base[0, 12]}" if @result.base
         @output.puts counts.join(", ")
+        unusable(@result.unusable.select { |_, number| number.positive? })
+      end
 
-        kinds = @result.unusable.select { |_, number| number.positive? }
+      def unusable(kinds)
         return if kinds.empty?
 
-        @output.puts "#{Wording.count(kinds.values.sum, 'tag')} in the suite cannot be used: " \
-                     "#{kinds.map { |kind, number| "#{number} #{UNUSABLE.fetch(kind)}" }.join(', ')}. " \
+        named = kinds.map { |kind, number| "#{number} #{UNUSABLE.fetch(kind)}" }.join(", ")
+        @output.puts "#{Wording.count(kinds.values.sum, 'tag')} in the suite cannot be used: #{named}. " \
                      "See `spec_guard check`"
       end
     end

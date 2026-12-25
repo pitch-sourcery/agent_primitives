@@ -529,7 +529,12 @@ RSpec.describe SpecGuard::Diff do
     end
 
     it "covers every example in a guarded group" do
-      group = "RSpec.describe Order, :guard do\n  it(\"ships\") { expect(1).to eq(1) }\n  it(\"bills\") { expect(2).to eq(2) }\nend\n"
+      group = <<~SPEC
+        RSpec.describe Order, :guard do
+          it("ships") { expect(1).to eq(1) }
+          it("bills") { expect(2).to eq(2) }
+        end
+      SPEC
       write "spec/models/order_spec.rb", group
       commit
       write "spec/models/order_spec.rb", group.sub(/^.*bills.*\n/, "")

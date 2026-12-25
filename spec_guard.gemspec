@@ -17,14 +17,14 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 3.3"
 
   spec.metadata = {
-    "homepage_uri" => spec.homepage,
     "source_code_uri" => spec.homepage,
     "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md",
     "bug_tracker_uri" => "#{spec.homepage}/issues",
     "rubygems_mfa_required" => "true"
   }
 
-  spec.files = Dir["lib/**/*.rb", "exe/*", "examples/**/*.md", "LICENSE", "README.md", "CHANGELOG.md", base: __dir__]
+  spec.files = Dir["lib/**/*.rb", "exe/*", "examples/**/*.{md,json}", "LICENSE", "README.md", "CHANGELOG.md",
+                   base: __dir__]
   spec.bindir = "exe"
   spec.executables = ["spec_guard"]
 

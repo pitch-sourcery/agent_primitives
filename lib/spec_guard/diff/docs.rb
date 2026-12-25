@@ -31,8 +31,8 @@ module SpecGuard
 
       def removed(was)
         notice(was.path, 1, "doc/removed",
-               "capability doc deleted, with #{Wording.count(was.active_clauses.size, 'active clause')}: to withdraw a " \
-               "capability and keep its record, set `status: deprecated`")
+               "capability doc deleted, with #{Wording.count(was.active_clauses.size, 'active clause')}: " \
+               "to withdraw a capability and keep its record, set `status: deprecated`")
       end
 
       # Comparing a doc that no longer parses would report every clause as deleted.
@@ -67,14 +67,17 @@ module SpecGuard
       def clauses(was, now)
         discharged = (now.history - was.history).join(" ").scan(/\b#{Reference::CLAUSE_ID}\b/o)
         was.clauses.flat_map do |old|
-          new = now.clause(old.id)
-          next [vanished(now, old)] if new.nil?
-          next [deactivated(now, old, new)] if old.active? && !new.active?
-          next [] unless new.active?
-
-          rewording = rewritten(now, old, new) if AGREED.include?(was.status) && !discharged.include?(old.id)
-          [rewording, evaluations(now, old, new)].compact
+          agreed = AGREED.include?(was.status) && !discharged.include?(old.id)
+          clause(now, old, now.clause(old.id), agreed: agreed)
         end
+      end
+
+      # `agreed` says whether new wording needs reporting.
+      def clause(now, old, new, agreed:)
+        return [vanished(now, old)] if new.nil?
+        return old.active? ? [deactivated(now, old, new)] : [] unless new.active?
+
+        [(rewritten(now, old, new) if agreed), evaluations(now, old, new)].compact
       end
 
       def vanished(now, old)

@@ -111,9 +111,13 @@ module SpecGuard
       return malformed("clause id #{entry['id'].inspect} must look like I1, I2, …", line) unless CLAUSE_ID.match?(id)
       return malformed("clause #{id} has no `clause:` sentence", line) if entry["clause"].to_s.strip.empty?
 
-      @clauses << Clause.new(id: id, text: entry["clause"].to_s, line: line, retired_on: entry["retired_on"],
-                             evaluations: Array(entry["evaluations"]).map(&:to_s),
-                             superseded_by: Array(entry["superseded_by"]).map(&:to_s))
+      @clauses << clause_from(entry, id, line)
+    end
+
+    def clause_from(entry, id, line)
+      Clause.new(id: id, text: entry["clause"].to_s, line: line, retired_on: entry["retired_on"],
+                 evaluations: Array(entry["evaluations"]).map(&:to_s),
+                 superseded_by: Array(entry["superseded_by"]).map(&:to_s))
     end
 
     def find_duplicate_ids
@@ -142,7 +146,7 @@ module SpecGuard
       return [] if start.nil?
 
       @lines.drop(start + 1).take_while { |line| !HEADING.match?(line) }
-            .filter_map { |line| ENTRY.match(line)&.[](:text)&.squeeze(" ")&.strip }
+            .grep(ENTRY) { Regexp.last_match[:text].squeeze(" ").strip }
     end
 
     def malformed(message, line = 1) = error("doc/malformed", message, line)

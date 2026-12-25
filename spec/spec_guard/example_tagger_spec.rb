@@ -66,7 +66,7 @@ RSpec.describe SpecGuard::ExampleTagger do
   it "writes metadata that RSpec itself selects on" do
     tag("RSpec.describe(Integer) do\n  subject { 1 }\n  it { is_expected.to eq(1) }\n  it(\"b\") { raise }\nend\n", 3)
 
-    output, status = Open3.capture2e(RbConfig.ruby, "-S", "rspec", "--options", "/dev/null", "--tag", "guard", path,
+    output, status = Open3.capture2e(RbConfig.ruby, "-S", "rspec", "--options", File::NULL, "--tag", "guard", path,
                                      chdir: app)
     expect(status).to be_success, output
     expect(output).to include("1 example, 0 failures")

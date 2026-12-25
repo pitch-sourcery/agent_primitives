@@ -1,183 +1,188 @@
-# agent_primitives
+# spec_guard
 
-Code shows what an app does today. Code does not show what the app must continue to do, or why. Code does not show which spec proves each required behaviour. When coding agents write most of the code, no one keeps this knowledge. Each new agent session starts without it.
+**Know when a change weakens a spec you care about.**
 
-The results are concrete. An agent changes a deliberate decision because the decision looks like a bug. An agent proposes an alternative that you rejected before. An agent deletes or weakens the spec for a required behaviour, and the suite stays green.
+A green suite does not tell you that a spec was deleted, skipped or emptied. That happens easily when coding agents write the code: the quickest way to pass a failing spec is to weaken it.
 
-`agent_primitives` keeps this knowledge in your repository, next to the code. Each capability of the app gets a capability doc. The capability doc states what the capability must do, as numbered intent clauses. Tagged RSpec examples prove each intent clause. Before an agent plans or changes code, it reads the capability doc or an excerpt of it.
-
-The primitives tree is the `docs/primitives/` directory. It contains the capability docs. Each RSpec example that proves an intent clause has an `intent:` tag with the ID of that intent clause. Three commands check the primitives tree:
-
-- `evals` fails CI when an intent clause of a built capability doc has no tagged example. It also fails when a tag names an intent clause that does not exist.
-- `guard` reports what a change did to the intent clauses and to the examples that prove them.
-- `proofs` lists the tagged examples that prove each intent clause.
-
-Two skills tell your agent when to read, write and check the primitives tree, from planning to review. The `import` command copies these skills into the skills directory of your agent.
-
-What you get:
-
-- A change that removes or weakens a tagged example shows in the `guard` output. If no tagged example remains, `evals` fails.
-- `guard` reports each changed intent clause. The skills tell the agent that only your decision can change an intent clause.
-- Each capability doc keeps a history of decisions and rejected alternatives. The planning agent reads this history before it proposes an approach. The review agent reports a change that reverses a recorded decision.
-- Your planning and implementing workflows write the primitives tree. Your review workflow checks it. You do not write documentation as a separate task.
-
-## The primitives tree
-
-Each capability doc records four things.
-
-| Part | Location | Contents |
-| --- | --- | --- |
-| **Intent** | `intent:` in the frontmatter | Numbered intent clauses. Each intent clause states one thing that must be true. `I1 — A reader can reply to any comment.` |
-| **Shape** | `## Shape` section | Constraints that the implementation must obey, in addition to the framework defaults. |
-| **Evaluations** | `evaluations:` on each intent clause | The spec files that prove the intent clause. |
-| **Provenance** | `## Provenance` section | A history of decisions, rejected alternatives and accepted debt. Agents add entries and never change them. |
-
-```
-docs/primitives/
-  SCHEMA.md          # the format contract
-  index.md           # one line for each capability doc
-  compilation.md     # constraints for the whole app — you own this file
-  capabilities/      # one capability doc for each capability
-```
-
-Each capability doc keeps its intent clauses and its evaluations in YAML frontmatter. The commands read this frontmatter.
-
-The `intent:` tag is RSpec metadata:
+Tag the examples that matter:
 
 ```ruby
-it "shows replies nested under their parent", intent: "comment_threads#I2" do
+it "refuses an order over the credit limit", guard: true do
+  expect(order.submit).to be(false)
+  expect(order.errors).to include(:credit_limit)
+end
 ```
 
-An example with an `intent:` tag is a tagged example. An evaluation names the spec file that contains the tagged examples for one intent clause.
+Then ask what your branch did to them:
 
-Use the same tag to run the tagged examples for one intent clause:
+```console
+$ bundle exec spec_guard diff --base main
+spec/models/order_spec.rb
+  12:3   N  the guarded example “refuses an order over the credit limit” lost 1 assertion   [proof/weakened]
 
-```bash
-bundle exec rspec --tag 'intent:comment_threads#I2'
+compared with 4f2c1a9be07d: 1 notice to review
 ```
+
+That is all you need. There is nothing to configure, and it never loads your app: no Rails, no database.
+
+When you want more, the same tag can link a spec to a written promise, and you can build up [a guarded spec of your whole application](#a-written-spec-for-your-whole-app).
 
 ## Install
 
-1. Add the gem to your `Gemfile`:
+```ruby
+# Gemfile
+gem "spec_guard", group: :development, require: false
+```
 
-   ```ruby
-   gem "agent_primitives", group: :development
-   ```
+It needs Ruby 3.3 or later, git and `tar`.
 
-2. Install the gem:
+## Guard the specs you care about
 
-   ```bash
-   bundle install
-   ```
-
-3. Import the skills. The next section gives the procedure.
-
-## Import the skills
-
-The `import` command copies the two skills into a directory. Use the directory that your editor reads skills from.
+Tag an example yourself, or by its line number:
 
 ```bash
-bundle exec agent_primitives import .claude/skills
+bundle exec spec_guard tag spec/models/order_spec.rb:12
 ```
 
-The directory must exist. If the directory does not exist, `import` stops with an error. Without this rule, a mistyped path would create a directory that no editor reads.
+A tag on a `describe` or `context` guards every example inside it. `:guard` works too, and `guard: false` leaves one example out.
 
-`import` adds and updates files. It never deletes a file.
+`diff` compares your working copy with an earlier revision, and tells you when a guarded example:
 
-- It adds each skill file of the gem that is not in the directory.
-- It updates a skill file of the gem when the version in the gem is different.
-- It does not change a file that is identical to the version in the gem.
-- It does not change other files in the directory. Your own skills stay as they are.
+- is gone, or lost its tag
+- is now skipped
+- lost assertions
+- changed in any other way
 
-The command lists each new file and each updated file.
+It says nothing about new examples, comments, blank lines, or an example that moved whole to another file. `--base main` compares with the point where your branch left `main`. The default is your last commit.
 
-When a new version of the gem removes a file, the CHANGELOG names that file. `import` does not delete it. You must delete it.
+A notice is something for a person to look at, so `diff` exits 0. Use `--strict` to exit 1 instead.
 
-To update the skills after a new version of the gem:
+**What it cannot see:** `diff` reads the example itself. A change to a `let`, a `before` block, a shared example or a helper is not reported.
 
-1. Run `bundle update agent_primitives`.
-2. Run `bundle exec agent_primitives import <dir>` again.
-3. Examine the changes with `git diff`.
-4. Read the CHANGELOG.
-5. Delete each file that the CHANGELOG names as removed.
+Because the tag is ordinary RSpec metadata, `rspec --tag guard` runs the examples you guard.
 
-## Skills
+## A written spec for your whole app
 
-| Skill | Purpose |
+A guarded example says what must stay true. It does not say why, or what else was promised. A capability doc does: it lists the promises that one part of your app makes, and names the specs that prove each one.
+
+You never edit these files by hand. Commands do it:
+
+```console
+$ bundle exec spec_guard add orders "An order never exceeds the credit limit."
+orders#I1  An order never exceeds the credit limit.
+Tag the example that proves it: guard: "orders#I1"
+
+$ bundle exec spec_guard tag spec/models/order_spec.rb:12 'orders#I1'
+spec/models/order_spec.rb:12 is tagged orders#I1
+
+$ bundle exec spec_guard sync
+orders#I1: + spec/models/order_spec.rb
+
+$ bundle exec spec_guard check
+1 capability, 1 clause — no offences
+```
+
+That wrote `docs/capabilities/orders.md`:
+
+```markdown
+---
+status: built
+intent:
+  - id: I1
+    clause: An order never exceeds the credit limit.
+    evaluations:
+      - spec/models/order_spec.rb
+---
+# Orders
+
+## History
+
+- 2026-12-25 — added: I1.
+```
+
+`check` fails when a clause has no proof, or when a tag names a clause that does not exist. `diff` now also reports clauses that were reworded or deleted, and history that was rewritten.
+
+You can write the tag as `guard: "orders#I1"` or `intent: "orders#I1"`; they mean the same. One example can prove several clauses: `guard: %w[orders#I1 orders#I2]`. Tag the example, not the group around it.
+
+`check` covers written clauses only. An example with `guard: true` names no clause, so `diff` is what protects it.
+
+### When a promise changes
+
+```bash
+bundle exec spec_guard supersede 'orders#I1' "An order can exceed the limit once." --why "Finance asked for it."
+```
+
+The old clause stays on record, marked as superseded, and the new one gets a new id. Every command that changes a promise or a status adds its own history entry, with your `--why` if you give one. Here the command also lists the examples to change and retag.
+
+### Commands
+
+| Command | What it does |
 | --- | --- |
-| `primitives` | The format of the primitives tree, and the steps at planning, building and close-out. Explains the output of `evals`, `guard` and `proofs`. |
-| `capturing-primitives` | Writes a capability doc for an existing feature. It asks you about each intent clause before it writes. |
+| `diff` | Report what a change did to the guarded specs |
+| `tag FILE:LINE [CLAUSE]` | Guard the example on that line |
+| `check` | Check that every written clause is proven |
+| `proofs [SCOPE]` | List the examples that prove each clause |
+| `add CAPABILITY TEXT` | Write a new clause, and its doc if there is none |
+| `supersede CLAUSE TEXT` | Replace a clause, keeping the old one on record |
+| `retire CLAUSE` | Withdraw a clause, keeping it on record |
+| `reword CLAUSE TEXT` | Change a clause while its doc is still `shaping` |
+| `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags |
+| `status CAPABILITY STATUS` | Set the status of a capability |
+| `history CAPABILITY TEXT` | Add an entry to a capability's history |
 
-## Check the primitives tree
+`spec_guard <command> --help` lists the options. `check`, `diff` and `proofs` take `--format json`. Each command exits 0 when all is well, 1 when a check failed, and 2 when it could not run.
 
-Three commands check the primitives tree. No command needs a database. No command starts Rails.
+### Unfinished work
 
-### `evals`
+A new doc is `built`: every clause must be proven. To write clauses before their specs, use another status.
 
-`evals` checks the capability docs against the `intent:` tags. An active intent clause is an intent clause that is not superseded or retired. Each active intent clause on a built capability doc must name a spec file. Each spec file that an intent clause names must exist. That file must contain a tagged example for the intent clause.
+| Status | A clause with no proof |
+| --- | --- |
+| `shaping`, `planned`, `deprecated` | is allowed |
+| `amending` (live, and being changed) | is a warning |
+| `built` | is an offence |
 
-Each `intent:` tag must be on an example, not on a group. The tag must name an active intent clause. The evaluations of that intent clause must name the file of the tag. A malformed capability doc or tag also fails. Each failure is an offence. `evals` exits 1 when it finds an offence.
+If you work from written plans, `spec_guard status orders amending --plan docs/plans/refunds.md` records the plan too.
 
-```console
-$ bundle exec agent_primitives evals
-docs/primitives/capabilities/comment_threads.md
-  12:1   E  I3 has no evaluation — a built clause must name the spec that proves it   [clause/unproven]
-
-3 capabilities, 14 clauses — 1 offence
-```
-
-A capability doc with `status: amending` has shipped, and an approved plan is changing it. The `plan:` key of the doc names that plan. Its intent clauses without evaluations are warnings, not offences. A tag for one of these intent clauses is also a warning. This is also true for the tags of a planned capability doc. The intent clauses that already have evaluations are checked as usual. An amending capability doc without `plan:` is an offence, and so is `plan:` on any other capability doc. When the file that `plan:` names does not exist, `evals` reports a warning.
-
-Final approval of a plan adds a `planned` line to the `## Provenance` section of the capability doc. A planned capability doc without a `planned` line is an offence. An amending capability doc without a `planned` line that names the file in `plan:` gets a warning. It is not an offence, because planning sets `status: amending` before the plan is approved. `evals` reads provenance only to find this line.
-
-### `guard`
-
-`guard` compares the primitives tree with a base revision. It reports each intent clause, evaluation or tagged example that became smaller or different. For example, it reports an intent clause with new words under the same ID. It also reports a tagged example that lost assertions. It does not report growth.
-
-Each `guard` finding is a notice. `guard` exits 0 when the comparison runs. An agent reads its own notices. The agent restores each tagged example or assertion that it removed by accident. An agent sends intent notices to you, because only your decision can change intent.
-
-```console
-$ bundle exec agent_primitives guard --base main
-spec/system/comment_threads_spec.rb
-  7:1   N  the example proving comment_threads#I2 lost 1 assertion(s) — it still carries the tag while proving less of the clause   [proof/weakened]
-```
-
-### `proofs`
-
-`proofs` is a lookup, not a check. It lists the tagged examples that prove each intent clause. `proofs` always exits 0.
-
-Compare this list with the examples that the plan names for each intent clause. A planned example that is not in the list has no tag, or does not exist. `proofs --since main` counts the tagged examples for each intent clause that the branch touched. `--format json` also lists the examples that have no tag.
-
-```console
-$ bundle exec agent_primitives proofs
-comment_threads (built)
-  I1  A reader can reply to any comment.          1 tagged example
-  I2  Replies show nested under their parent.     1 tagged example
-  I3  Threads never nest deeper than 3 levels.    superseded by I4
-  I4  A reader can reply at any depth.            1 tagged example
-
-4 clauses, 3 tagged examples
-```
-
-### Run `evals` in CI
-
-Add `evals` to your CI workflow. The job fails when `evals` finds an offence.
+## In CI
 
 ```yaml
-- name: Check intent clauses
-  run: bundle exec agent_primitives evals
+- uses: actions/checkout@v5
+  with:
+    fetch-depth: 0 # diff needs the history
+- run: bundle exec spec_guard check # only with capability docs
+- run: bundle exec spec_guard diff --base origin/main
 ```
 
-## Use it in your workflows
+Run both if you have capability docs. `check` stays green when a clause goes from two proofs to one, and `diff` reports it.
 
-The skills do not replace your own workflow skills. Add one line to your agent instructions:
+## Settings
 
-```text
-When docs/primitives/ exists, load the primitives skill before you plan, build or review a change.
+All optional, in `.spec_guard.yml`:
+
+```yaml
+docs: docs/capabilities # where the capability docs are
+specs: spec             # where the specs are
+tag: guard              # guard or intent: what `tag` writes for a clause
+require_plan: false     # true: an amending doc must name its plan
 ```
 
-Do not write capability docs for all existing features at once. Write one the first time that a plan changes a feature. The `capturing-primitives` skill interviews you for it.
+## With coding agents
+
+The gem does not need any of this. The [`examples`](examples) folder has a starting point to copy and change:
+
+- [`skills/capabilities`](examples/skills/capabilities/SKILL.md) teaches an agent to write clauses, prove them, and read what `diff` reports.
+- [`skills/capturing-capabilities`](examples/skills/capturing-capabilities/SKILL.md) has the agent interview you about a feature you already have, and write its doc.
+- [`claude_code/settings.json`](examples/claude_code/settings.json) stops Claude Code from editing the capability docs by hand, so that it has to use the commands. Change the path if you change `docs`. A script can still get round it; `diff` reports what matters if one does.
+
+```bash
+cp -r "$(bundle show spec_guard)/examples/skills/." .claude/skills
+```
+
+## Development
+
+`bundle install`, then `bundle exec rake` runs the specs and RuboCop.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See [LICENSE](LICENSE).

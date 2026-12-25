@@ -25,12 +25,12 @@ module SpecGuard
       "tag" => Command.new("FILE:LINE [CLAUSE]", "guard the example on that line", []),
       "check" => Command.new("", "check that every written clause is proven", %i[format]),
       "proofs" => Command.new("[SCOPE]", "list the examples that prove each clause", %i[since format]),
-      "add" => Command.new("CAPABILITY TEXT", "write a new clause", %i[status]),
+      "add" => Command.new("CAPABILITY TEXT", "write a new clause", %i[status why]),
       "supersede" => Command.new("CLAUSE TEXT", "replace a clause, keeping the old one on record", %i[why]),
       "retire" => Command.new("CLAUSE", "withdraw a clause, keeping it on record", %i[why]),
-      "reword" => Command.new("CLAUSE TEXT", "change a clause while its doc is still shaping", []),
+      "reword" => Command.new("CLAUSE TEXT", "change a clause while its doc is still shaping", %i[why]),
       "sync" => Command.new("[CAPABILITY]", "write each clause's `evaluations:` from the tags", []),
-      "status" => Command.new("CAPABILITY STATUS", "set the status of a capability", %i[plan]),
+      "status" => Command.new("CAPABILITY STATUS", "set the status of a capability", %i[plan why]),
       "history" => Command.new("CAPABILITY TEXT", "add an entry to a capability's history", []),
       "version" => Command.new("", "print the version", [])
     }.freeze
@@ -41,7 +41,7 @@ module SpecGuard
       since: ["--since REF", "only what is in spec files changed since this revision"],
       format: ["--format FORMAT", %w[text json], "text (default) or json"],
       status: ["--status STATUS", "the status of a new capability (default: built)"],
-      plan: ["--plan PATH", "the plan behind an amending capability (optional)"],
+      plan: ["--plan PATH", "the plan behind a planned or amending capability (optional)"],
       why: ["--why TEXT", "the reason, for the capability's history"]
     }.freeze
 
@@ -70,19 +70,25 @@ module SpecGuard
 
     def parse(name, command)
       options = {}
-      parser = OptionParser.new("usage: #{usage(name)}") do |on|
-        on.separator "\n#{command.summary}\n\n"
-        command.options.each { |option| on.on(*OPTIONS.fetch(option)) { |value| options[option] = value } }
-        on.on("--path PATH", "the project root (default: the current directory)") { |path| @root = path }
-        on.on("-h", "--help", "print this help") { options[:help] = true }
-      end
+      parser = parser(name, command, options)
       arguments = parser.parse(@argv)
-      return [@output.puts(parser.help), options] if options[:help]
-
+      if options[:help]
+        @output.puts parser.help
+        return [[], options]
+      end
       raise Error, "missing argument: #{usage(name)}" if arguments.size < command.required
       raise Error, "unexpected argument: #{arguments[command.allowed]}" if arguments.size > command.allowed
 
       [arguments, options]
+    end
+
+    def parser(name, command, options)
+      OptionParser.new("usage: #{usage(name)}") do |parser|
+        parser.separator "\n#{command.summary}\n\n"
+        command.options.each { |option| parser.on(*OPTIONS.fetch(option)) { |value| options[option] = value } }
+        parser.on("--path PATH", "the project root (default: the current directory)") { |path| @root = path }
+        parser.on("-h", "--help", "print this help") { options[:help] = true }
+      end
     end
 
     def usage(name) = "spec_guard #{name} #{COMMANDS.fetch(name).arguments}".strip
@@ -146,7 +152,7 @@ module SpecGuard
     def add(capability, text, **) = print(editor.add(capability, text, **))
     def supersede(clause, text, **) = print(editor.supersede(Reference.parse!(clause), text, **))
     def retire(clause, **) = print(editor.retire(Reference.parse!(clause), **))
-    def reword(clause, text) = print(editor.reword(Reference.parse!(clause), text))
+    def reword(clause, text, **) = print(editor.reword(Reference.parse!(clause), text, **))
     def sync(capability = nil) = print(editor.sync(capability))
     def status(capability, status, **) = print(editor.status(capability, status, **))
     def history(capability, text) = print(editor.history(capability, text))

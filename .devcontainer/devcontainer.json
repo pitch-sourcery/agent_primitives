@@ -1,5 +1,5 @@
 {
-  "name": "agent_primitives",
+  "name": "spec_guard",
   "build": {
     "dockerfile": "Dockerfile",
     "context": ".."

@@ -70,12 +70,16 @@ module SpecGuard
       tagged = suite.proofs[reference].group_by(&:path)
       misplaced = misplaced_tags.fetch(reference, []).group_by(&:path)
       (clause.evaluations | tagged.keys | misplaced.keys).sort.map do |path|
-        examples = suite.file(path)&.examples
-        Coverage.new(path: path, declared: clause.evaluations.include?(path), exists: !examples.nil?,
-                     examples: examples.to_a.size, tagged: tagged.fetch(path, []),
-                     untagged: examples.to_a.select { |example| example.references.empty? },
-                     misplaced: misplaced.fetch(path, []))
+        coverage(path, declared: clause.evaluations.include?(path), tagged: tagged.fetch(path, []),
+                       misplaced: misplaced.fetch(path, []))
       end
+    end
+
+    def coverage(path, **)
+      file = suite.file(path)
+      examples = file ? file.examples : []
+      Coverage.new(path: path, exists: !file.nil?, examples: examples.size,
+                   untagged: examples.select { |example| example.references.empty? }, **)
     end
 
     def misplaced_tags = @misplaced_tags ||= suite.tags.select(&:misplaced?).group_by(&:reference)

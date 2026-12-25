@@ -16,34 +16,32 @@ module SpecGuard
     end
 
     # Adds a clause, and the doc itself when this is its first.
-    def add(name, text, status: nil)
+    def add(name, text, status: nil, why: nil)
       raise Error, "#{name.inspect} is not a name: use letters, digits, - and _" unless NAME.match?(name)
 
       capability = @project.capability(name)
       raise Error, "#{name} exists: change its status with `spec_guard status`" if capability && status
 
-      document = if capability
-                   document(capability)
-                 else
-                   CapabilityDocument.build(name,
-                                            status: valid(status || first_status))
-                 end
+      document = capability ? document(capability) : CapabilityDocument.build(name, status: first_status(status))
       id = next_id(capability)
       document.add_clause(id, sentence(text))
-      document.add_history("#{@today} — added.") unless capability
+      document.add_history(entry("added: #{id}", why))
       save(name, document)
-      ["#{name}##{id}  #{sentence(text)}", "Tag the example that proves it: #{tag(name, id)}"]
+      ["#{name}##{id}  #{sentence(text)}", "Tag the example that proves it: #{@project.config.tag}: \"#{name}##{id}\""]
     end
 
     # Changes the words of a clause that nobody relies on yet.
-    def reword(reference, text)
+    def reword(reference, text, why: nil)
       capability, clause = active(reference)
       unless capability.status == "shaping"
         raise Error, "#{capability.name} is #{capability.status}: use `spec_guard supersede`, which keeps the old " \
                      "promise on record"
       end
 
-      edit(capability) { |document| document.set_clause(clause.id, "clause", sentence(text)) }
+      edit(capability) do |document|
+        document.set_clause(clause.id, "clause", sentence(text))
+        document.add_history(entry("reworded: #{clause.id}", why))
+      end
       ["#{reference}  #{sentence(text)}"]
     end
 
@@ -72,20 +70,24 @@ module SpecGuard
       ["#{reference} is retired", *leftover(reference)]
     end
 
-    def status(name, status, plan: nil)
+    # Sets the status. `plan` is the plan behind a planned or amending doc.
+    def status(name, status, plan: nil, why: nil)
       capability = find(name)
-      check_plan(valid(status), plan)
+      check_status(status, plan)
       changes = status == "built" ? proven_changes(capability) : {}
       edit(capability) do |document|
         changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths) }
-        document.set("plan", plan)
+        document.set("plan", (plan if status == "amending"))
         document.set("status", status)
+        reason = [status, plan || capability.plan].compact.join(": ")
+        document.add_history(entry(reason, why)) unless [status, plan] == [capability.status, capability.plan]
       end
       [*describe(capability, changes), "#{name} is #{status}"]
     end
 
+    # Adds an entry for what no other command records, such as a rejected option.
     def history(name, text)
-      edit(find(name)) { |document| document.add_history(entry(sentence(text))) }
+      edit(find(name)) { |document| document.add_history(entry(text)) }
       ["Added to the history of #{name}"]
     end
 
@@ -130,8 +132,8 @@ module SpecGuard
     end
 
     def difference(old, new)
-      [*(new - old).map { |path| "+ #{path}" }, *(old - new).map { |path| "- #{path}" }].join(", ")
-                                                                                        .then { |text| text.empty? ? "removed repeated files" : text }
+      changes = (new - old).map { |path| "+ #{path}" } + (old - new).map { |path| "- #{path}" }
+      changes.empty? ? "removed repeated files" : changes.join(", ")
     end
 
     # A built doc owes a proof for every clause.
@@ -142,20 +144,19 @@ module SpecGuard
       raise Error, "#{capability.name} is not built yet: no example is tagged for #{unproven.map(&:id).join(', ')}"
     end
 
-    def check_plan(status, plan)
-      raise Error, "--plan is only for the status amending" if plan && status != "amending"
+    def check_status(status, plan)
+      statuses = Capability::STATUSES
+      raise Error, "status must be one of #{statuses.join(', ')}" unless statuses.include?(status)
+      raise Error, "--plan is only for planned and amending" if plan && !%w[planned amending].include?(status)
       raise Error, "plan #{plan} does not exist" if plan && !File.file?(@project.path(plan))
       return unless status == "amending" && plan.nil? && @project.config.require_plan
 
       raise Error, "require_plan is on: name the plan with --plan"
     end
 
-    def first_status = @project.config.require_plan ? "shaping" : Capability::DEFAULT_STATUS
-
-    def valid(status)
-      return status if Capability::STATUSES.include?(status)
-
-      raise Error, "status must be one of #{Capability::STATUSES.join(', ')}"
+    def first_status(status)
+      status ||= @project.config.require_plan ? "shaping" : Capability::DEFAULT_STATUS
+      status.tap { check_status(status, nil) }
     end
 
     def find(name) = @project.capability(name) || raise(Error, "no capability doc is named #{name}.md")
@@ -178,9 +179,9 @@ module SpecGuard
       Wording.one_line(text).tap { |line| raise Error, "the text is empty" if line.empty? }
     end
 
-    def entry(text, why = nil) = ["#{@today} — #{text.delete_suffix('.')}.", (sentence(why) if why)].compact.join(" ")
-
-    def tag(name, id) = "#{@project.config.tag}: \"#{name}##{id}\""
+    def entry(text, why = nil)
+      ["#{@today} — #{sentence(text).delete_suffix('.')}.", (sentence(why) if why)].compact.join(" ")
+    end
 
     def retag(reference, replacement)
       proofs = @project.suite.proofs[reference]

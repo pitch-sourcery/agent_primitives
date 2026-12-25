@@ -141,7 +141,7 @@ module SpecGuard
 
     def malformed(text, position)
       @findings << Finding.new(severity: :error, code: "tag/malformed", **position,
-                               message: "tag #{text.inspect} names no clause: write `<capability>#I<n>`, or `guard: true`")
+                               message: "tag #{text.inspect} is not `<capability>#I<n>` or `guard: true`")
       nil
     end
 

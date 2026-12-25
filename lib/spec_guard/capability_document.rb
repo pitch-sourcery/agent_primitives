@@ -35,26 +35,27 @@ module SpecGuard
         lines = lines.map { |line| margin + line.delete_prefix("  ") }
         splice(last_line(clauses.last) + 1, 0, lines)
       else
-        key, = pairs(frontmatter).find { |name, _| name.value == "intent" }
+        key, = pair(frontmatter, "intent")
         splice(key.start_line, 1, ["intent:", *lines])
       end
     end
 
     def add_history(entry)
       lines = @source.lines(chomp: true)
-      start = lines.index { |line| Capability::HISTORY_HEADING.match?(line) }
-      if start.nil?
-        lines.pop while lines.last&.strip&.empty?
-        lines.push("", "## History", "", "- #{entry}")
-      else
-        finish = ((start + 1)...lines.size).find { |index| Capability::HEADING.match?(lines[index]) } || lines.size
-        finish -= 1 while lines[finish - 1].strip.empty?
-        lines.insert(finish, *("" if finish == start + 1), "- #{entry}")
-      end
+      heading = lines.index { |line| Capability::HISTORY_HEADING.match?(line) }
+      heading ||= lines.push("", "## History").size - 1
+      last = last_entry(lines, heading)
+      lines.insert(last + 1, *("" if last == heading), "- #{entry}")
       join(lines)
     end
 
     private
+
+    # The last line of the section that is not blank, or the heading itself.
+    def last_entry(lines, heading)
+      section = lines.drop(heading + 1).take_while { |line| !Capability::HEADING.match?(line) }
+      heading + ((section.rindex { |line| !line.strip.empty? } || -1) + 1)
+    end
 
     # Line numbers in the parsed YAML start at 0, below the opening `---`.
     def frontmatter
@@ -68,7 +69,7 @@ module SpecGuard
     def clauses = clause_nodes(frontmatter)
 
     def clause_nodes(root)
-      _, list = pairs(root).find { |name, _| name.value == "intent" }
+      _, list = pair(root, "intent")
       list.is_a?(Psych::Nodes::Sequence) ? list.children : []
     end
 
@@ -77,14 +78,17 @@ module SpecGuard
     def pairs(mapping) = mapping.children.each_slice(2).to_a
 
     def write(mapping, key, value, after: nil)
-      name, current = pairs(mapping).find { |candidate, _| candidate.value == key }
-      new_lines = value.nil? ? [] : render(key, value, " " * mapping.children.first.start_column)
-      return splice(name.start_line, last_line(current, name) - name.start_line + 1, new_lines) if name
-      return if value.nil?
+      name, current = pair(mapping, key)
+      return if name.nil? && value.nil?
 
-      anchor = pairs(mapping).find { |candidate, _| candidate.value == after } || pairs(mapping).last
-      splice(last_line(anchor.last, anchor.first) + 1, 0, new_lines)
+      new_lines = value.nil? ? [] : render(key, value, " " * mapping.start_column)
+      return splice(name.start_line, last_line(current, name) - name.start_line + 1, new_lines) if name
+
+      anchor, last = pair(mapping, after) || pairs(mapping).last
+      splice(last_line(last, anchor) + 1, 0, new_lines)
     end
+
+    def pair(mapping, key) = pairs(mapping).find { |name, _| name.value == key }
 
     def render(key, value, margin)
       return ["#{margin}#{key}: #{value}"] if value.is_a?(Date)
@@ -97,16 +101,16 @@ module SpecGuard
 
     # The last line a node takes up. Psych ends a block node on the line after it.
     def last_line(node, key = node)
-      if node.is_a?(Psych::Nodes::Mapping) && !flow?(node)
-        return last_line(node.children.last,
-                         node.children[-2] || key)
-      end
-      if node.is_a?(Psych::Nodes::Sequence) && node.style != Psych::Nodes::Sequence::FLOW
-        return last_line(node.children.last)
-      end
+      return last_line(node.children.last, node.children[-2] || key) if block?(node)
+      # An empty value has no position of its own.
       return key.start_line if node.is_a?(Psych::Nodes::Scalar) && node.value.empty?
 
       node.end_column.zero? && node.end_line > node.start_line ? node.end_line - 1 : node.end_line
+    end
+
+    def block?(node)
+      (node.is_a?(Psych::Nodes::Mapping) && !flow?(node)) ||
+        (node.is_a?(Psych::Nodes::Sequence) && node.style != Psych::Nodes::Sequence::FLOW)
     end
 
     # `at` counts from the first line of YAML, so 0 is line 2 of the file.

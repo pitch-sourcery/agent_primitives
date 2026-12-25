@@ -43,20 +43,22 @@ module SpecGuard
     # Adds the clause to the tag that is there. Clauses that are no longer active
     # come off, so this is also how to retag after `supersede`.
     def link(source, call, reference)
+      raise Error, "line #{call.line} has more than one tag: edit it by hand" if call.tags.size > 1
+
       existing = call.tags.first
       return insert(source, call, "#{key}: \"#{reference}\"") if existing.nil?
 
-      names = call.clause_values.map(&:first).select do |name|
-        Reference.parse(name)&.then do |other|
-          @project.active?(other)
-        end
-      end
-      names |= [reference.to_s]
+      names = active_names(call) | [reference.to_s]
       value = names.one? ? "\"#{names.first}\"" : "%w[#{names.join(' ')}]"
-      raise Error, "line #{call.line} has more than one tag: edit it by hand" if call.tags.size > 1
+      location = existing.node.location
+      replace(source, location.start_offset, location.length, "#{existing.key}: #{value}")
+    end
 
-      name = existing.value ? existing.node.key.unescaped : existing.node.unescaped
-      replace(source, existing.node.location.start_offset, existing.node.location.length, "#{name}: #{value}")
+    def active_names(call)
+      call.clause_values.map(&:first).select do |name|
+        reference = Reference.parse(name)
+        reference && @project.active?(reference)
+      end
     end
 
     def insert(source, call, tag)

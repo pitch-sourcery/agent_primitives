@@ -1,21 +1,21 @@
 ---
-name: capturing-primitives
+name: capturing-capabilities
 description: >-
   Write the capability doc for a feature that already exists, by interviewing
   the user about which of its behaviour is intended. Use when the user asks to
-  capture or backfill a feature, or when planning finds a live feature with no
-  capability doc.
+  capture or backfill a feature, or when a live feature that is about to change
+  has no capability doc.
 ---
 
 # Capturing an existing feature
 
-Specs and code show what a feature does. Only the user knows which of it is intended, why, and where it stops. The interview is most of the work, so do it in the conversation, never in a subagent. The format is in the `primitives` skill.
+Specs and code show what a feature does. Only the user knows which of it is intended, why, and where it stops. The interview is most of the work, so do it in the conversation, never in a subagent. The `capabilities` skill says how to write a clause.
 
 Capture one capability at a time, when work is about to touch it.
 
 ## 1. Gather candidates
 
-Read the feature's specs, then its models, routes and policies. List each behaviour with its evidence: a spec and its line, or a file and line where no spec covers it. Do not join behaviours to keep the list short: more than about ten means the capability should split. Write nothing to the tree yet.
+Read the feature's specs, then its code. List each behaviour with its evidence: a spec and its line, or a file and line where no spec covers it. Do not join behaviours to keep the list short: more than about ten means the capability should split. Write nothing yet.
 
 ## 2. Interview
 
@@ -41,13 +41,11 @@ If the code and an answer disagree, show the evidence and ask which is right. If
 
 ## 3. Write the doc
 
-- Set `status: built`. Tag the specs that already prove each clause. A clause with no proof stays, with no `evaluations:`, and the check stays red until someone writes the spec.
-- Do not tag an example that would survive the clause being broken. Narrow the clause to what is proven, or report the gap.
-- Open provenance with: `- YYYY-MM-DD — backfilled from existing behaviour; intent confirmed by human; prior history in git.`
-- Add the index line, then run `evals` and `guard`.
-
-A doc whose provenance says `intent reconstructed, unconfirmed` gets the same interview. Replace or retire the clauses the user changes, and append `- YYYY-MM-DD — backfill intent confirmed by human.`
+1. Run `spec_guard add <capability> "<clause>" --why "<reason>"` for each clause.
+2. Run `spec_guard tag <file>:<line> '<capability>#I<n>'` for each spec that already proves one. Do not tag an example that would survive the clause being broken: narrow the clause to what is proven, or report the gap.
+3. Run `spec_guard history <capability> "backfilled from existing behaviour; intent confirmed by the user"`.
+4. Run `spec_guard sync`, then `spec_guard check`. It stays red for a clause with no proof until someone writes the spec.
 
 ## 4. Report
 
-Give the path, then: clauses with no proof, open questions, behaviour that is not promised, places where the code is wrong, and any change you propose to `compilation.md`. If planning sent you here, go back to it.
+Give the path, then: clauses with no proof, open questions, behaviour that is not promised, and places where the code is wrong.
