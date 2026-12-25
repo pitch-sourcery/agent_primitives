@@ -43,9 +43,9 @@ module SpecGuard
     # Guarded on its own account, with no written clause.
     def standalone? = guarded? && references.empty?
 
-    # The names of the shared groups around it. One with metadata can be included
-    # by that alone, so it is left out.
-    def shared_groups = @groups.select { |group| group.shared? && group.plain? }.map(&:description)
+    # The shared groups around it. One with metadata can be included by that alone,
+    # so it is left out.
+    def shared_groups = @groups.select { |group| group.shared? && group.plain? }
 
     # The nearest one.
     def shared_group = shared_groups.last
@@ -54,7 +54,7 @@ module SpecGuard
     def scopes = @scoped.scopes
 
     # Those that are part of the nearest shared group.
-    def shared_scopes = @shared_scopes ||= scopes.take(1 + scopes.index { |scope| scope.shared?(shared_group) })
+    def shared_scopes = @shared_scopes ||= scopes.take(1 + scopes.index { |scope| scope.around.equal?(shared_group) })
 
     def node = @call.node
 

@@ -142,20 +142,25 @@ module SpecGuard
       end
 
       def loss(old, file)
-        gone = "is gone from this file#{', or lost its tag' if old.guarded?}"
-        return gone if file.nil?
-        return "is no longer watched: `specs:` is now #{@project.config.specs}" unless @after.include?(old.path)
+        return "is no longer watched: `specs:` is now #{@project.config.specs}" if file && !@after.include?(old.path)
 
-        left_out = file.examples.any? { |example| example.exempt? && example.digest == old.digest }
-        left_out ? "is now left out with `guard: false`" : gone
+        same = file ? file.examples.select { |example| example.digest == old.digest } : []
+        return "is now left out with `guard: false`" if same.any?(&:exempt?)
+
+        "is gone from this #{same_line?(old, same) ? 'group' : 'file'}#{', or lost its tag' if old.guarded?}"
       end
+
+      # The same line can be there for something else.
+      def same_line?(old, same) = old.name && same.any? { |example| example.guarded? == old.guarded? }
 
       # With a common setting, RSpec then runs nothing else.
       def focused
-        was = @before.focused.map { |_, call| call.description }
-        @after.focused.filter_map do |path, call|
-          next if was.include?(call.description)
-
+        was = @before.focused.map { |_, call| call.description }.tally
+        added = @after.focused.reject do |_, call|
+          was[call.description] = was.fetch(call.description, 0) - 1
+          was[call.description] >= 0
+        end
+        added.map do |path, call|
           Finding.new(severity: :notice, path: path, line: call.line, code: "spec/focused",
                       message: "“#{Wording.excerpt(call.description || call.name)}” is now focused, so the other " \
                                "examples may not run")

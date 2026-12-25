@@ -18,9 +18,10 @@ module SpecGuard
     # - `runs`: whether it lets the examples run, or nil when a condition decides.
     # - `cases`: how often it runs them, or nil when that is not known.
     # - `growth`: another one of it loses nothing.
+    # - `apart`: it is in a class, where `skip` is not the one of RSpec.
     # - `inner`: the definitions that are part of it.
     def initialize(source:, label:, node:, parts:, names: [], always: false, body: nil, idle: false, runs: true,
-                   cases: 1, growth: false, inner: [])
+                   cases: 1, growth: false, apart: false, inner: [])
       @source = source
       @label = label
       @node = node
@@ -32,6 +33,7 @@ module SpecGuard
       @runs = runs
       @cases = cases
       @growth = growth
+      @apart = apart
       @inner = inner
     end
 
@@ -60,10 +62,10 @@ module SpecGuard
     def uses = @uses ||= Names.in(@parts).uniq
 
     # What its body uses each time it runs.
-    def certain = @certain ||= @idle ? [] : Certain.in([@body])
+    def certain = @certain ||= @idle || @apart ? [] : Certain.in([@body])
 
     # The `skip` and `pending` in its body.
-    def skips = @skips ||= Names.in([@body]) & Names::STOPS
+    def skips = @skips ||= @apart ? [] : Names.in([@body]) & Names::STOPS
 
     private
 

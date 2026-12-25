@@ -44,10 +44,11 @@ module SpecGuard
       end
 
       # Many examples share a line such as `it { is_expected.to be_valid }`. The same
-      # line in another group is the same example when its setup came along, or when
-      # the group itself was renamed.
+      # line in another group is the same example when its setup came along, when the
+      # group itself was renamed, or when a group was put around it or taken away.
       def stayed?(old, new, renamed)
-        same_setting?(old, new) || [old, new].all? { |example| renamed.include?(example.place) }
+        same_setting?(old, new) || [old, new].all? { |example| renamed.include?(example.place) } ||
+          old.place.first(new.place.size) == new.place || new.place.first(old.place.size) == old.place
       end
 
       # The groups that are there on one side only.

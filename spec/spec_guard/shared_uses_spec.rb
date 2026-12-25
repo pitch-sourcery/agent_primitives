@@ -80,6 +80,44 @@ RSpec.describe SpecGuard::SharedUses do
       end
     end
 
+    context "when it is run through another shared group" do
+      let(:code) do
+        <<~RUBY
+          RSpec.describe "Order" do
+            shared_examples("responds") { |code| it("responds", guard: true) { expect(status).to eq code } }
+            shared_examples("endpoint") { |code| context("inside") { it_behaves_like "responds", code } }
+            it_behaves_like("endpoint", 200) { let(:status) { get(:admin) } }
+            it_behaves_like("endpoint", 403) { let(:status) { get(:guest) } }
+          end
+        RUBY
+      end
+
+      {
+        "an option of the outer use" => %w[403 200],
+        "a `let` in the block of the outer use" => ["get(:guest)", "403"],
+        "an outer use that is gone" => [/^  it_behaves_like\("endpoint", 403.*\n/, ""],
+        "an outer use that is now skipped" => [/^  (it_behaves_like\("endpoint", 403.*)$/, '  xcontext("x") { \1 }']
+      }.each do |what, (from, to)|
+        it "reports #{what}" do
+          expect(reports(code, code.sub(from, to)))
+            .to match([/setup.changed: the use of “responds” (?:changed|is gone)/])
+        end
+      end
+    end
+
+    it "tells two shared groups with one name apart" do
+      code = <<~RUBY
+        RSpec.describe "Order" do
+          shared_context("s") { let(:total) { order.total } }
+          describe("q") { shared_context("s") { let(:total) { skip } } }
+          describe("r") { include_context "s"; it("a", guard: true) { expect(total).to eq 1 } }
+        end
+      RUBY
+
+      expect(reports(code, code.sub("order.total", "1")))
+        .to eq(["setup/changed: `let(:total)` changed: 1 guarded example depends on it"])
+    end
+
     {
       "a `let` there that it does not use" => ["{ 1 }", "{ 2 }"],
       "one more use" => [/(?=^end)/, "  context(\"staff\") { let(:price) { 1 }; it_behaves_like \"priced\" }\n"]

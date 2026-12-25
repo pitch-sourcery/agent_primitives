@@ -8,7 +8,7 @@ module SpecGuard
   class Setup
     # The definitions in one group, or around it. All its examples share them.
     class Scope
-      attr_reader :always
+      attr_reader :around, :always
 
       def initialize(around, definitions)
         @around = around
@@ -18,10 +18,21 @@ module SpecGuard
         end
       end
 
-      # Whether it is the shared group with this name.
-      def shared?(name) = @around.is_a?(RspecCall) && @around.shared? && @around.description == name
-
       def named(name) = @named.fetch(name, [])
+
+      # Those that count under a name. A later `let` or method replaces an earlier one
+      # in the same group. The methods of a class have nothing to do with either.
+      def current(name)
+        *replaced, last = named(name).reject { |found| found.method? && found.always? }
+        return named(name) if last.nil? || !(last.value? || last.method?) || last.uses.include?("super")
+
+        named(name) - replaced
+      end
+
+      # What `send` can call.
+      def like(pattern)
+        @named.select { |name, found| pattern.match?(name) && found.any? { |one| one.value? || one.method? } }.keys
+      end
     end
 
     IMPLICIT_SUBJECT = %w[is_expected should should_not].freeze
@@ -112,9 +123,13 @@ module SpecGuard
     end
 
     def look_up(name, from)
+      return look_up_like(Regexp.new(name.delete_prefix("?"))) if name.start_with?("?")
+
       name = "subject" if IMPLICIT_SUBJECT.include?(name)
       depth = (from...@scopes.size).find { |index| @scopes[index].named(name).any? }
-      @scopes[depth].named(name).each { |definition| follow(definition, depth) } if depth
+      @scopes[depth].current(name).each { |definition| follow(definition, depth) } if depth
     end
+
+    def look_up_like(pattern) = @scopes.flat_map { |scope| scope.like(pattern) }.uniq.each { |name| look_up(name, 0) }
   end
 end

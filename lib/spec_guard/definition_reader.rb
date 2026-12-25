@@ -138,7 +138,10 @@ module SpecGuard
       methods, rest = body.partition { |part| part.is_a?(Prism::DefNode) }
       add("#{kind} `#{node.constant_path.slice}`", node, parts + rest, names: [first_part(node.constant_path)],
                                                                        always: true)
-      methods.each { |part| method(part, names: [part.name.to_s, ".#{part.name}"], always: true) }
+      methods.each do |part|
+        method(part, names: [part.name.to_s, ".#{part.name}"], always: true,
+                     apart: node.is_a?(Prism::ClassNode))
+      end
     end
 
     def first_part(path) = path.slice.delete_prefix("::").split("::").first

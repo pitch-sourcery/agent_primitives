@@ -11,12 +11,15 @@ module SpecGuard
   #   =total         a local variable, which cannot be a `let`
   #   =total.round   a method called on a local variable
   #   shared total   the shared group "total"
+  #   ?.*_user       any method whose name matches, as in `send("#{role}_user")`
   #   !skip          `skip` or `pending` as a statement, and not as a value, which is a `let`
   class Names < Prism::Visitor
     STOPS = Reach::SKIPS.map { |name| "!#{name}" }.freeze
     # These use a method that one of their arguments names.
     SENDERS = %i[send __send__ public_send method alias_method alias_matcher define_negated_matcher].freeze
 
+    # Of those, the ones that call it.
+    CALLS = %i[send __send__ public_send method].freeze
     OWN = %w[self self.class].freeze
 
     attr_reader :names
@@ -69,8 +72,21 @@ module SpecGuard
       @names << called(node)
       @names << "!#{node.name}" if stop?(node)
       @names.concat(arguments.filter_map { |name| RspecCall.text_of(name) }) if SENDERS.include?(node.name)
+      @names << any_like(arguments.first) if any?(node)
       @names << "shared #{RspecCall.text_of(arguments.first)}" if Inclusion.call?(node)
     end
+
+    # Whether it calls a method of its own whose name is only known at run time.
+    def any?(node)
+      CALLS.include?(node.name) && own?(node) && !node.arguments.nil? &&
+        !RspecCall::NAMED.include?(node.arguments.arguments.first.class)
+    end
+
+    def any_like(name)
+      "?#{name.is_a?(Prism::InterpolatedStringNode) ? Inclusion.pattern(name).source : '.*'}"
+    end
+
+    def own?(node) = node.receiver.nil? || OWN.include?(node.receiver.slice)
 
     def stop?(node)
       Reach::SKIPS.include?(@names.last) && (@statements.key?(node) || !node.arguments.nil?)
@@ -78,7 +94,7 @@ module SpecGuard
 
     def called(node)
       return "=it" if it?(node)
-      return node.name.to_s if node.receiver.nil? || OWN.include?(node.receiver.slice)
+      return node.name.to_s if own?(node)
 
       variable = "=#{node.receiver.slice}" if node.receiver.is_a?(Prism::LocalVariableReadNode) || it?(node.receiver)
       "#{variable}.#{node.name}"

@@ -45,4 +45,11 @@ RSpec.describe SpecGuard::Diff::Matching do
 
     expect(reports({ "user" => user }, { "user" => after })).to be_empty
   end
+
+  it "says nothing when a group with a setup is put around an example" do
+    after = user.sub(line, "context('new') { before { save }; let(:x) { 1 }; #{line} }")
+
+    expect(reports({ "user" => user }, { "user" => after })).to be_empty
+    expect(reports({ "user" => after }, { "user" => user })).to be_empty
+  end
 end

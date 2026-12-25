@@ -7,7 +7,7 @@ module SpecGuard
   class Lists < Prism::Visitor
     # These leave a list as long as it was.
     SAME_SIZE = %i[each each_with_index with_index each_with_object with_object each_pair each_entry map collect
-                   flat_map reverse shuffle sort sort_by to_a entries freeze dup].freeze
+                   flat_map reverse shuffle sort sort_by to_a entries keys values freeze dup].freeze
     # These take the number of items that they are given.
     SOME = %i[first last take].freeze
     # After one of these, a list is not what was written.
@@ -149,8 +149,9 @@ module SpecGuard
 
       all = size(node.receiver) if node.receiver
       return all if all.nil? || SAME_SIZE.include?(node.name)
+      return [all, count(node)].compact.min if SOME.include?(node.name)
 
-      [all, count(node)].compact.min if SOME.include?(node.name)
+      size(node.arguments.arguments.first)&.+(all) if node.name == :+
     end
 
     # The number in `first(2)`.

@@ -114,6 +114,13 @@ RSpec.describe SpecGuard::Check do
       'it_behaves_like("s") { let(:row) { 1 } }',
     "in a method whose name is put together" => "def self.adds_one = %s; send(\"adds_\#{:one}\")",
     "in a shared group that is sent" => 'shared_examples("s") { %s }; send(:include_examples, "s")',
+    "whose helper skips only when it has no value yet" =>
+      'def link = @link ||= skip("no server"); before { @link = 1; link }; %s',
+    "whose `let` that skips is replaced after `include_context`" =>
+      'shared_context("s") { let(:row) { skip "say which" } }; include_context "s"; let(:row) { 1 }; before { row }; ' \
+      "%s",
+    "with a class whose `skip` is its own" =>
+      'require "strscan"; class Reader < StringScanner; def past = skip(/ /); end; before { Reader.new(" ").past }; %s',
     "with a hook that uses an empty constant" => "NONE = [].freeze; before { @all = NONE }; %s",
     "in a loop over a list that is filled later" => "rows = []; rows << 1; rows.each { %s }",
     "whose helper skips when it is called on a condition" =>

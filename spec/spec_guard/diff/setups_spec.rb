@@ -151,4 +151,27 @@ RSpec.describe SpecGuard::Diff::Setups do
       .to eq(["`let(:user)` changed: 1 guarded example depends on it",
               "the use of `refuses` lost 1 case: 1 example depends on it"])
   end
+
+  {
+    "a name that is a variable" => "public_send(role)",
+    "a name that is put together" => "send(\"\#{role}_user\")",
+    "`method`" => "method(role).call"
+  }.each do |what, call|
+    it "follows a `let` that is called through #{what}" do
+      init_repository
+      body = <<~SPEC
+        RSpec.describe "Orders" do
+          let(:admin) { 200 }
+          let(:admin_user) { 200 }
+          let(:other) { 1 }
+          %i[admin].each { |role| it("lets \#{role} in", guard: true) { expect(#{call}).to eq 200 } }
+        end
+      SPEC
+      write "spec/order_spec.rb", body
+      commit
+      write "spec/order_spec.rb", body.gsub("{ 200 }", "{ 1 }")
+
+      expect(SpecGuard::Diff.new(project).call.findings.map(&:message)).to include(/`let\(:admin\w*\)` changed/)
+    end
+  end
 end

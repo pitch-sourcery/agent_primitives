@@ -17,10 +17,10 @@ module SpecGuard
     end
 
     def visit_call_node(node)
-      return super if @blocks || CALLERS.include?(node.name)
+      return super if (@blocks || CALLERS.include?(node.name)) && !node.safe_navigation?
 
       add_call(node)
-      [node.receiver, node.arguments].compact.each { |child| child.accept(self) }
+      [node.receiver, (node.arguments unless node.safe_navigation?)].compact.each { |child| child.accept(self) }
     end
 
     def visit_statements_node(node)
@@ -33,7 +33,10 @@ module SpecGuard
 
     def visit_if_node(node)
       node.predicate.accept(self)
-      Reach.branches(node).each { |branch| branch.accept(self) } unless Reach.taken(node).nil?
+      branches = Reach.branches(node)
+      return branches.each { |branch| branch.accept(self) } unless Reach.taken(node).nil?
+
+      in_all(branches) if branches.size == 2
     end
     alias visit_unless_node visit_if_node
 
@@ -46,7 +49,11 @@ module SpecGuard
     def visit_while_node(node) = node.predicate.accept(self)
     alias visit_until_node visit_while_node
 
-    def visit_case_node(node) = node.predicate&.accept(self)
+    def visit_case_node(node)
+      node.predicate&.accept(self)
+      branches = node.compact_child_nodes - [node.predicate]
+      in_all(branches) if branches.last.is_a?(Prism::ElseNode)
+    end
     alias visit_case_match_node visit_case_node
 
     def visit_for_node(node) = node.collection.accept(self)
@@ -57,5 +64,16 @@ module SpecGuard
 
     def visit_lambda_node(_node) = nil
     alias visit_def_node visit_lambda_node
+
+    # What `||=` and `&&=` assign may not be needed.
+    %w[local_variable instance_variable class_variable global_variable constant constant_path call index]
+      .product(%w[or and]).each { |kind, word| alias_method :"visit_#{kind}_#{word}_write_node", :visit_lambda_node }
+
+    private
+
+    # One of the branches always runs, so what they share is certain.
+    def in_all(branches)
+      @names.concat(branches.map { |branch| self.class.in([branch], blocks: @blocks) }.inject(:&))
+    end
   end
 end

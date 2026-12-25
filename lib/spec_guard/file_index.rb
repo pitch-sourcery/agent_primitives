@@ -22,7 +22,8 @@ module SpecGuard
       @repeated = {}.compare_by_identity
       @symbols = CALLBACKS.to_h { |name| [name.to_s, true] }
       @uses = []
-      @groups = []
+      @groups = Hash.new { |groups, name| groups[name] = [] }
+      @parents = []
       @sent = false
       @methods = []
       @around = []
@@ -31,12 +32,11 @@ module SpecGuard
     def visit_call_node(node)
       call = RspecCall.from(node)
       @calls[node.name] << node
-      @groups << call if call&.shared?
       @sent = true if sent?(node)
       @repeated[node] = true if @around.include?(:block)
       @uses << Use.new(node: node, within: @around.grep(String).last) if use?(call)
       @around.push(kind(call, node))
-      super
+      call&.group? ? within(call) { super } : super
       @around.pop
     end
 
@@ -55,12 +55,21 @@ module SpecGuard
       calls.size unless calls.any? { |node| @repeated[node] } || (calls.empty? && (@sent || @symbols[name.to_s]))
     end
 
-    # The shared group that a call runs, when it is in this file. When several have
-    # the name, the last one before the call that is not in a group of its own.
+    # The shared group that a call runs, when it is in this file: the last one of
+    # that name before the call, in a group that is around the call as well.
     def shared_group(node)
-      name = Inclusion.name(node)
-      @groups.reverse.find do |group|
-        group.description == name && group.node.location.end_offset <= node.location.start_offset
+      place = node.location.start_offset
+      groups = @groups.fetch(Inclusion.name(node), [])
+      groups.reverse.find do |group, parent|
+        group.node.location.end_offset <= place && (parent.nil? || parent.location.end_offset > place)
+      end&.first
+    end
+
+    # The calls that may run this shared group, and not another one of its name.
+    def calls_of(group)
+      uses(group.description).map(&:node).select do |node|
+        found = shared_group(node)
+        found.nil? || found.node.equal?(group.node)
       end
     end
 
@@ -71,6 +80,13 @@ module SpecGuard
     end
 
     private
+
+    def within(call)
+      @groups[call.description] << [call, @parents.last] if call.shared?
+      @parents.push(call.node)
+      yield
+      @parents.pop
+    end
 
     # Not a call that defines something, nor one inside an example.
     def use?(call) = (call.nil? || call.inclusion?) && !@around.include?(:example)

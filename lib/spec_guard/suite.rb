@@ -45,7 +45,7 @@ module SpecGuard
 
     # The name of a shared group around the example that nothing in the specs
     # folder includes, so that the example never runs. nil when there is none.
-    def unused_group(example) = example.shared_groups.find { |name| !@included[name] }
+    def unused_group(example) = example.shared_groups.map(&:description).find { |name| !@included[name] }
 
     # nil when the file does not exist.
     def file(relative)

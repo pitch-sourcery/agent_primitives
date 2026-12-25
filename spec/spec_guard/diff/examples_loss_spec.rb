@@ -51,6 +51,10 @@ RSpec.describe SpecGuard::Diff::Examples do
       ["#{test}\ndescribe(\"b\") { }", "#{test}\ndescribe(\"b\", :focus) { }", "spec/focused"],
     "a case left out of a loop" => ["[1, 2].each { |z| #{test} }", "[1, 2].first(1).each { |z| #{test} }",
                                     "setup/weakened"],
+    "a case taken out of a list with another" =>
+      ["([1, 2] + [3]).each { |z| #{test} }", "([1] + [3]).each { |z| #{test} }", "setup/weakened"],
+    "a skip in each branch" =>
+      [test, test.sub("{ ", "{ if ENV[\"CI\"] then skip(1) else skip(2) end; "), "proof/skipped"],
     "a condition around it" => [test, "#{test} if ENV[\"X\"]", "setup/weakened"],
     "a condition that is never met" => [test, "false and #{test}", "proof/skipped"],
     "a method that nothing calls" => [test, "def self.later\n  #{test}\nend", "proof/skipped"],

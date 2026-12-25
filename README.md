@@ -39,13 +39,13 @@ Each step works on its own. Stop at the first one that is enough.
 
 ## 1. Cover the whole suite
 
-`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file. An example or group that is newly focused is reported too, because RSpec may then run nothing else. It says nothing about new examples, other edits, or an example that moved whole to another file.
+`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over, if that list is written in the same file. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file. An example or group that is newly focused is reported too, because RSpec may then run nothing else. It says nothing about new examples, other edits, or an example that moved whole to another file.
 
 `--base main` compares with the point where your branch left `main`. The default is your last commit.
 
 A notice is something for a person to look at, so `diff` exits 0. Add `--strict` to exit 1 instead. To leave an example out, tag it `guard: false`.
 
-**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down. It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`. Guard the example, as in step 2, to hear about any edit.
+**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a constant or matcher that is changed in a neighbouring group, or a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down. It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`. Guard the example, as in step 2, to hear about any edit.
 
 ## 2. Guard the specs you care about
 
