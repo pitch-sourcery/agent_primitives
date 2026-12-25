@@ -7,7 +7,7 @@ module SpecGuard
   class Check
     PLANNED = /\A\d{4}-\d{2}-\d{2}\s+[—–-]+\s+planned\b/i
 
-    Result = Data.define(:findings, :capabilities, :clauses, :standalone) do
+    Result = Data.define(:findings, :capabilities, :clauses, :standalone, :unwritten) do
       def errors = findings.select(&:error?)
       def ok? = errors.empty?
     end
@@ -20,7 +20,8 @@ module SpecGuard
       ensure_clauses!
       Result.new(findings: Finding.sort(findings), capabilities: capabilities.size,
                  clauses: capabilities.sum { |capability| capability.clauses.size },
-                 standalone: suite.examples.count(&:standalone?))
+                 standalone: suite.examples.count(&:standalone?),
+                 unwritten: suite.examples.count { |example| example.unwritten? && !example.standalone? })
     end
 
     private
@@ -56,7 +57,8 @@ module SpecGuard
     def doc_findings(capability)
       capability.findings + plan_findings(capability) +
         capability.active_clauses.flat_map do |clause|
-          clause.evaluations.empty? ? unproven(capability, clause) : evaluations(capability, clause)
+          (clause.evaluations.empty? ? unproven(capability, clause) : evaluations(capability, clause)) +
+            (capability.built? ? not_run(capability, clause) : [])
         end
     end
 
@@ -117,6 +119,18 @@ module SpecGuard
         elsif !tagged_paths.fetch(reference, []).include?(path)
           doc(:error, capability, "evaluation/untagged", "#{path} has no example tagged \"#{reference}\"", clause.line)
         end
+      end
+    end
+
+    # A built clause is not proven by an example that does nothing.
+    def not_run(capability, clause)
+      reference = Reference.new(capability: capability.name, clause_id: clause.id)
+      suite.proofs[reference].filter_map do |example|
+        next unless example.unwritten? || example.skipped?
+
+        code, state = example.unwritten? ? ["proof/unwritten", "has no body"] : ["proof/skipped", "is skipped"]
+        Finding.new(severity: :error, path: example.path, line: example.line, code: code,
+                    message: "“#{Wording.excerpt(example.title)}” #{state}, so it does not prove #{reference}")
       end
     end
 

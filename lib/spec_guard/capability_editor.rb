@@ -9,6 +9,7 @@ module SpecGuard
   # result can still be read, and returns the lines to print.
   class CapabilityEditor
     NAME = /\A#{Reference::CAPABILITY}\z/
+    DROPPED = /\bdropped: (#{Reference::CLAUSE_ID})\b/
 
     def initialize(project, today: Date.today)
       @project = project
@@ -30,19 +31,45 @@ module SpecGuard
       ["#{name}##{id}  #{sentence(text)}", "Tag the example that proves it: #{@project.config.tag}: \"#{name}##{id}\""]
     end
 
-    # Changes the words of a clause that nobody relies on yet.
-    def reword(reference, text, why: nil)
+    # Plans a case that will prove the clause: an example with no body, and its
+    # file in the doc. Together they say what to build.
+    def plan(reference, path, description)
       capability, clause = active(reference)
-      unless capability.status == "shaping"
-        raise Error, "#{capability.name} is #{capability.status}: use `spec_guard supersede`, which keeps the old " \
-                     "promise on record"
+      if capability.built?
+        raise Error, "#{capability.name} is built: run `spec_guard status #{capability.name} amending` first"
       end
 
+      document = document(capability)
+      ExamplePlanner.new(@project).plan(path, reference, sentence(description))
+      document.set_clause(clause.id, "evaluations", clause.evaluations | [path])
+      save(capability.name, document)
+      ["#{reference} will be proven by #{path}: #{sentence(description)}"]
+    end
+
+    # Changes the words of a clause that nobody relies on yet.
+    def reword(reference, text, why: nil)
+      capability, clause = draft(reference, "supersede")
       edit(capability) do |document|
         document.set_clause(clause.id, "clause", sentence(text))
         document.add_history(entry("reworded: #{clause.id}", why))
       end
       ["#{reference}  #{sentence(text)}"]
+    end
+
+    # Takes out a clause that nobody relies on yet, such as when a plan is
+    # dropped. A clause it was going to replace becomes active again.
+    def remove(reference, why: nil)
+      capability, clause = draft(reference, "retire")
+      raise Error, "#{clause.id} is the only clause: delete #{capability.path} instead" if capability.clauses.one?
+
+      restored = capability.clauses.select { |other| other.superseded_by == [clause.id] }
+      edit(capability) do |document|
+        document.remove_clause(clause.id)
+        restore(document, capability, restored)
+        document.add_history(entry("dropped: #{clause.id} “#{Wording.one_line(clause.text)}”", why))
+      end
+      ["#{reference} is removed", *restored.map { |other| "#{capability.name}##{other.id} is active again" },
+       *leftover(reference)]
     end
 
     # Replaces a clause with a new one, and keeps the old one on record.
@@ -74,15 +101,16 @@ module SpecGuard
     def status(name, status, plan: nil, why: nil)
       capability = find(name)
       check_status(status, plan)
-      changes = status == "built" ? proven_changes(capability) : {}
+      ensure_built!(capability) if status == "built"
+      changes = status == "built" ? evaluations(capability).changes : {}
       edit(capability) do |document|
-        changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths) }
+        write_evaluations(document, changes)
         document.set("plan", (plan if status == "amending"))
         document.set("status", status)
         reason = [status, plan || capability.plan].compact.join(": ")
         document.add_history(entry(reason, why)) unless [status, plan] == [capability.status, capability.plan]
       end
-      [*describe(capability, changes), "#{name} is #{status}"]
+      [*evaluations(capability).describe(changes), "#{name} is #{status}"]
     end
 
     # Adds an entry for what no other command records, such as a rejected option.
@@ -102,46 +130,32 @@ module SpecGuard
     private
 
     def sync_one(capability)
-      lost, changes = changes(capability).partition { |_, paths| paths.empty? }.map(&:to_h)
-      if changes.any?
-        edit(capability) do |document|
-          changes.each do |clause, paths|
-            document.set_clause(clause.id, "evaluations", paths)
-          end
-        end
-      end
-      describe(capability, changes) +
+      evaluations = evaluations(capability)
+      lost, changes = evaluations.changes.partition { |_, paths| paths.empty? }.map(&:to_h)
+      edit(capability) { |document| write_evaluations(document, changes) } if changes.any?
+      evaluations.describe(changes) +
         lost.keys.map { |clause| "#{capability.name}##{clause.id}: no example is tagged, so its list was left alone" }
     end
 
-    # The clauses whose list differs from the tags, each with its new list.
-    def changes(capability)
-      capability.active_clauses.to_h { |clause| [clause, proving_files(capability, clause)] }
-                .reject { |clause, paths| paths == clause.evaluations }
+    def evaluations(capability) = Evaluations.new(@project.suite, capability)
+
+    def write_evaluations(document, changes)
+      changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths) }
     end
 
-    def describe(capability, changes)
-      changes.map { |clause, paths| "#{capability.name}##{clause.id}: #{difference(clause.evaluations, paths)}" }
+    def ensure_built!(capability)
+      owed = evaluations(capability).owed
+      raise Error, ["#{capability.name} is not built yet:", *owed].join("\n  ") if owed.any?
     end
 
-    # The order already in the doc, then new files by name.
-    def proving_files(capability, clause)
-      reference = Reference.new(capability: capability.name, clause_id: clause.id)
-      tagged = @project.suite.proofs[reference].map(&:path).uniq.sort
-      (clause.evaluations & tagged) | tagged
-    end
-
-    def difference(old, new)
-      changes = (new - old).map { |path| "+ #{path}" } + (old - new).map { |path| "- #{path}" }
-      changes.empty? ? "removed repeated files" : changes.join(", ")
-    end
-
-    # A built doc owes a proof for every clause.
-    def proven_changes(capability)
-      unproven = capability.active_clauses.select { |clause| proving_files(capability, clause).empty? }
-      return changes(capability) if unproven.empty?
-
-      raise Error, "#{capability.name} is not built yet: no example is tagged for #{unproven.map(&:id).join(', ')}"
+    # Makes clauses active again, with the proofs that are still tagged for them.
+    def restore(document, capability, clauses)
+      clauses.each do |clause|
+        document.set_clause(clause.id, "superseded_by", nil)
+        document.set_clause(clause.id, "superseded_on", nil)
+        files = evaluations(capability).files(clause)
+        document.set_clause(clause.id, "evaluations", files) if files.any?
+      end
     end
 
     def check_status(status, plan)
@@ -170,9 +184,29 @@ module SpecGuard
       [capability, clause]
     end
 
-    # Ids are never reused, so a superseded or retired clause still counts.
+    # An active clause that is not on the main branch yet, or whose doc is still
+    # being shaped.
+    def draft(reference, command)
+      capability, clause = active(reference)
+      return [capability, clause] if capability.status == "shaping" || unmerged?(capability, clause)
+
+      raise Error, "#{reference} is already agreed: use `spec_guard #{command}`, which keeps the old promise on record"
+    end
+
+    def unmerged?(capability, clause)
+      git = Git.new(@project.root)
+      return false unless git.repository?
+
+      merged = git.mainline_file(capability.path)
+      merged.nil? || Capability.new(capability.path, merged).clause(clause.id).nil?
+    end
+
+    # Ids are never reused, so a superseded or dropped clause still counts.
     def next_id(capability)
-      "I#{capability ? capability.clauses.map { |clause| clause.id.delete_prefix('I').to_i }.max.succ : 1}"
+      return "I1" if capability.nil?
+
+      ids = capability.clauses.map(&:id) + capability.history.flat_map { |entry| entry.scan(DROPPED) }.flatten
+      "I#{ids.map { |id| id.delete_prefix('I').to_i }.max.succ}"
     end
 
     def sentence(text)

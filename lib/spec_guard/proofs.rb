@@ -12,7 +12,8 @@ module SpecGuard
       def to_h
         { path: path, declared: declared, exists: exists, examples: examples,
           tagged: tagged.map do |example|
-            { line: example.line, description: example.name, assertions: example.assertions }
+            { line: example.line, description: example.name, assertions: example.assertions,
+              written: !example.unwritten?, skipped: example.skipped? }
           end,
           untagged: untagged.map { |example| { line: example.line, description: example.name } },
           misplaced: misplaced.map { |tag| { line: tag.line, group: tag.group } } }
@@ -22,6 +23,7 @@ module SpecGuard
     # One clause, and everywhere it is proven.
     Row = Data.define(:capability, :status, :clause, :files) do
       def tagged = files.sum { |file| file.tagged.size }
+      def unwritten = files.sum { |file| file.tagged.count(&:unwritten?) }
 
       def to_h
         { capability: capability, clause_id: clause.id, clause: clause.text, status: status,
@@ -33,6 +35,7 @@ module SpecGuard
     # counts the tags `check` rejects.
     Result = Data.define(:rows, :standalone, :scope, :capabilities, :unusable, :base) do
       def tagged = rows.sum(&:tagged)
+      def unwritten = rows.sum(&:unwritten)
 
       def empty? = rows.empty? && standalone.empty?
     end

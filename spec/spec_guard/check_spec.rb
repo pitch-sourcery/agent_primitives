@@ -29,6 +29,7 @@ RSpec.describe SpecGuard::Check do
     write "spec/system/comment_threads_spec.rb", <<~SPEC
       RSpec.describe "Comment threads", type: :system do
         it "lets a reader reply", intent: "comment_threads#I1" do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -43,6 +44,29 @@ RSpec.describe SpecGuard::Check do
     expect(result.findings).to be_empty
     expect(result.capabilities).to eq(1)
     expect(result.clauses).to eq(1)
+  end
+
+  {
+    "has no body" => ['it "a", guard: "comment_threads#I1"', "proof/unwritten"],
+    "has an empty body" => ['it("a", guard: "comment_threads#I1") { }', "proof/unwritten"],
+    "is skipped" => ['it("a", guard: "comment_threads#I1") { skip; expect(1).to eq(1) }', "proof/skipped"],
+    "is skipped by its metadata" => ['it("a", skip: "slow", guard: "comment_threads#I1") { expect(1).to eq(1) }',
+                                     "proof/skipped"]
+  }.each do |state, (example, code)|
+    it "fails a built clause whose example #{state}" do
+      proven_tree
+      write "spec/system/comment_threads_spec.rb", "RSpec.describe(1) do\n  #{example}\nend\n"
+
+      expect(codes).to eq([code])
+    end
+  end
+
+  it "accepts an example that an expression may skip" do
+    proven_tree
+    write "spec/system/comment_threads_spec.rb",
+          'it("a", skip: ENV["CI"], guard: "comment_threads#I1") { expect(1).to eq(1) }'
+
+    expect(codes).to be_empty
   end
 
   it "fails a built clause that names no evaluation" do
@@ -144,6 +168,7 @@ RSpec.describe SpecGuard::Check do
     write "spec/system/billing_spec.rb", <<~SPEC
       RSpec.describe "Billing" do
         it "bills", intent: "billing#I1" do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -175,9 +200,11 @@ RSpec.describe SpecGuard::Check do
     write "spec/system/comment_threads_spec.rb", <<~SPEC
       RSpec.describe "Comment threads" do
         it "caps depth", intent: "comment_threads#I1" do
+          expect(page).to have_text("Reply")
         end
 
         it "replies at any depth", intent: "comment_threads#I2" do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -190,6 +217,7 @@ RSpec.describe SpecGuard::Check do
     write "spec/requests/comments_spec.rb", <<~SPEC
       RSpec.describe "Comments" do
         it "replies", intent: "comment_threads#I1" do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -202,6 +230,7 @@ RSpec.describe SpecGuard::Check do
     write "spec/requests/comments_spec.rb", <<~SPEC
       RSpec.describe "Comments" do
         it "replies", intent: "comment_threads" do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -233,6 +262,7 @@ RSpec.describe SpecGuard::Check do
     write "spec/system/billing_spec.rb", <<~SPEC
       RSpec.describe "Billing" do
         it "changes the plan and prorates", intent: %w[billing#I1 billing#I2] do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -294,6 +324,7 @@ RSpec.describe SpecGuard::Check do
       RSpec.describe "Billing" do
         it "changes the plan mid-cycle and prorates the difference",
            intent: "billing#I1" do
+          expect(page).to have_text("Reply")
         end
       end
     SPEC
@@ -337,6 +368,7 @@ RSpec.describe SpecGuard::Check do
       write "spec/system/onboarding_spec.rb", <<~SPEC
         RSpec.describe "Onboarding", type: :system do
           it "lands on the checklist", intent: "onboarding#I1" do
+            expect(page).to have_text("Reply")
           end
         end
       SPEC
@@ -449,15 +481,18 @@ RSpec.describe SpecGuard::Check do
       write "spec/system/comment_threads_spec.rb", <<~SPEC
         RSpec.describe "Comment threads", type: :system do
           it "lets a reader reply", intent: "comment_threads#I1" do
+            expect(page).to have_text("Reply")
           end
         end
       SPEC
       write "spec/requests/comments_spec.rb", <<~SPEC
         RSpec.describe "Comments", type: :request do
           it "nests a reply", intent: "comment_threads#I2" do
+            expect(page).to have_text("Reply")
           end
 
           it "accepts a reply", intent: "comment_threads#I1" do
+            expect(page).to have_text("Reply")
           end
         end
       SPEC

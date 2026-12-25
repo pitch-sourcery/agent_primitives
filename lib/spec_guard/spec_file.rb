@@ -10,9 +10,11 @@ module SpecGuard
   class SpecFile
     # `digest` changes when what the example does changes. Comments, blank lines,
     # indentation and the tags themselves do not count.
-    Example = Data.define(:path, :line, :name, :references, :guarded, :skipped, :assertions, :digest) do
+    Example = Data.define(:path, :line, :name, :references, :guarded, :skipped, :unwritten, :assertions,
+                          :digest) do
       alias_method :guarded?, :guarded
       alias_method :skipped?, :skipped
+      alias_method :unwritten?, :unwritten
 
       # Guarded on its own account, with no written clause.
       def standalone? = guarded? && references.empty?
@@ -104,8 +106,8 @@ module SpecGuard
     def example(call, groups, references)
       guarded = references.any? || [call, *groups.reverse].map(&:guard).find { |setting| !setting.nil? } || false
       Example.new(path: path, line: call.line, name: call.description, references: references.uniq, guarded: guarded,
-                  skipped: [call, *groups].any?(&:skipped?), assertions: assertions(call),
-                  digest: guarded ? digest(call) : nil)
+                  skipped: [call, *groups].any?(&:skipped?), unwritten: call.unwritten?,
+                  assertions: assertions(call), digest: guarded ? digest(call) : nil)
     end
 
     def assertions(call)

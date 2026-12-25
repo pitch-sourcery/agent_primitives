@@ -227,7 +227,7 @@ RSpec.describe SpecGuard::CapabilityEditor do
     it "refuses to call a doc built while a clause is unproven" do
       orders(status: "amending")
 
-      expect { editor.status("orders", "built") }.to raise_error(SpecGuard::Error, /no example is tagged for I2/)
+      expect { editor.status("orders", "built") }.to raise_error(SpecGuard::Error, /I2  no example is tagged/)
     end
 
     it "names the plan of an amending doc when there is one" do

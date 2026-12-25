@@ -24,8 +24,7 @@ module SpecGuard
 
     # Sets a key of one clause, or removes it when the value is nil.
     def set_clause(id, key, value)
-      clause = clauses.find { |node| pairs(node).any? { |name, child| name.value == "id" && child.value == id } }
-      write(clause, key, value)
+      write(find_clause(id), key, value)
     end
 
     def add_clause(id, text)
@@ -38,6 +37,11 @@ module SpecGuard
         key, = pair(frontmatter, "intent")
         splice(key.start_line, 1, ["intent:", *lines])
       end
+    end
+
+    def remove_clause(id)
+      node = find_clause(id)
+      splice(node.start_line, last_line(node) - node.start_line + 1, [])
     end
 
     def add_history(entry)
@@ -67,6 +71,8 @@ module SpecGuard
     end
 
     def clauses = clause_nodes(frontmatter)
+
+    def find_clause(id) = clauses.find { |node| pair(node, "id").last.value == id }
 
     def clause_nodes(root)
       _, list = pair(root, "intent")

@@ -37,7 +37,8 @@ Do not describe the code in these docs: that goes stale, and the code already sa
 | Add a promise, and the doc if it is new | `spec_guard add orders "An order never exceeds the credit limit."` |
 | Replace a promise | `spec_guard supersede 'orders#I2' "…" --why "…"` |
 | Withdraw a promise | `spec_guard retire 'orders#I2' --why "…"` |
-| Fix the words of a draft (status `shaping`) | `spec_guard reword 'orders#I2' "…"` |
+| Fix the words of a clause that is not merged yet | `spec_guard reword 'orders#I2' "…"` |
+| Take out a clause that is not merged yet | `spec_guard remove 'orders#I2' --why "…"` |
 | Record a rejected option or accepted debt | `spec_guard history orders "Rejected a Refund model: nobody opens one alone."` |
 
 ## Proving a clause
@@ -74,23 +75,25 @@ spec_guard sync
 
 ## Status
 
-A new doc is `built`: live, with every clause proven. That is the only status most apps need. The others let unfinished work pass `check`:
-
 | Status | Means |
 |---|---|
 | `shaping` | A draft. Clauses can still be reworded. |
 | `planned` | Agreed. Not every clause is proven yet. |
-| `built` | Live. Every active clause has a proof. |
+| `built` | Live. Every active clause has a proof. A new doc starts here. |
 | `amending` | Live, and being changed. New clauses may be unproven. |
 | `deprecated` | Withdrawn, by the user's decision. |
 
-`spec_guard status orders built` fills the proofs from the tags, and refuses while a clause has none.
+## Planning a change
 
-## With written plans (optional)
+The doc is the intent to build: the promises, and the cases that will prove them, agreed before the code.
 
-Skip this section unless the team approves a written plan before it builds. `require_plan: true` in `.spec_guard.yml` makes `check` enforce it.
+1. **Write the clauses.** For a new capability, `spec_guard add refunds "…" --status shaping`. For a live one, `spec_guard status orders amending`, then `add` or `supersede`.
+2. **Plan every case that will prove them.** `spec_guard plan 'refunds#I1' spec/models/refund_spec.rb "refuses a shipped order"` writes an empty example and names its file in the doc. Give each case one home, in the kind of spec that can fail for the right reason.
+3. **Show the user** `spec_guard proofs refunds`, with the clauses the work must not break. Wait for their approval. Until then, `reword` and `remove` change a clause.
+4. **At approval,** run `spec_guard status refunds planned --why "Rejected …"`. A doc that is `amending` stays so: record the rejected options with `spec_guard history`.
+5. **Build.** Fill in each empty example and see it fail before you make it pass. `spec_guard proofs refunds` lists what is still to write. Do not drop a planned case without asking.
+6. **Close out.** Run `spec_guard status refunds built`, which refuses while a case is empty, skipped or missing. Then run `check` and `diff`.
 
-1. Write the clauses before the plan. For a live capability, run `spec_guard status orders amending --plan docs/plans/refunds.md` first.
-2. In the plan, list each clause that changes, the examples that will prove it, and the clauses the work must not break.
-3. At approval, run `spec_guard history orders "planned: docs/plans/refunds.md. Rejected …"`. Move a new doc on with `spec_guard status orders planned --plan docs/plans/refunds.md`, which writes that entry itself.
-4. When every clause is proven, run `spec_guard status orders built`, then `check` and `diff`.
+If the plan is dropped, run `spec_guard remove` for each new clause. That brings back a clause it was going to replace. Then restore the status.
+
+If the team also writes plans as documents, add `--plan docs/plans/refunds.md` to the `status` commands. `require_plan: true` in `.spec_guard.yml` makes `check` insist on it.

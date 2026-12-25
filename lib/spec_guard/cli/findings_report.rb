@@ -13,7 +13,7 @@ module SpecGuard
       def check(result, format:)
         if format == "json"
           return @output.json(capabilities: result.capabilities, clauses: result.clauses,
-                              errors: result.errors.size,
+                              errors: result.errors.size, unwritten: result.unwritten,
                               findings: result.findings.map(&:to_h))
         end
 
@@ -46,11 +46,18 @@ module SpecGuard
         outcome = [Wording.count(result.errors.size, "offence")]
         outcome = ["no offences"] if result.ok?
         outcome << Wording.count(warnings, "warning") if warnings.positive?
-        ["#{counts.join(', ')} — #{outcome.join(', ')}",
-         (uncovered(result.standalone) if result.standalone.positive?)].compact
+        ["#{counts.join(', ')} — #{outcome.join(', ')}", *planned(result.unwritten), *uncovered(result.standalone)]
+      end
+
+      def planned(number)
+        return if number.zero?
+
+        "still to write: #{Wording.count(number, 'planned example')} (see `spec_guard proofs`)"
       end
 
       def uncovered(number)
+        return if number.zero?
+
         "not checked here: #{Wording.count(number, 'example')} with `guard: true` and no clause (see `spec_guard diff`)"
       end
 

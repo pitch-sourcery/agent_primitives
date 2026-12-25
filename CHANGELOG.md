@@ -8,7 +8,8 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 
 - `guard: true` guards an example with no capability doc. It also works on a group, and as `:guard`.
 - `guard: "orders#I2"` names a clause, the same as `intent: "orders#I2"`.
-- Commands write the docs and the tags: `add`, `supersede`, `retire`, `reword`, `status`, `history`, `sync` and `tag`.
+- `plan` writes a case that is still to be built, as an empty example, and names its file in the doc. A doc can then say what to build before any code exists.
+- Commands write the docs and the tags: `add`, `supersede`, `retire`, `reword`, `remove`, `status`, `history`, `sync` and `tag`.
 - `diff --strict` exits 1 when there is a notice. `diff` reports an example that is now skipped.
 - `.spec_guard.yml` sets the folders, the tag that commands write, and `require_plan`.
 
@@ -20,6 +21,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 - Finding codes that began `provenance/` now begin `history/`. `proof/removed` is reported once for each example, by name.
 - A command that cannot run exits 2. A failed check still exits 1.
 - Spec files are parsed, not matched as text. A tag in a comment, a string or another method's arguments no longer counts, and neither does one built by an expression, such as `intent: names.grep(/x/)`.
+- An empty or skipped example no longer proves a clause on a `built` doc. `check` fails, and `status built` refuses.
 - `diff` ignores changes to comments, blank lines and tags. It used to report them as a changed proof.
 
 ### Removed

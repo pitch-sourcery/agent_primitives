@@ -10,10 +10,22 @@ module SpecGuard
       @root = root
     end
 
+    # Where to look for the branch that work is merged into. HEAD comes last, so
+    # that without one only uncommitted work counts as new.
+    MAINLINES = %w[origin/HEAD origin/main origin/master main master HEAD].freeze
+
+    # The file as it stood where this work left the main branch, or nil.
+    def mainline_file(path)
+      ref = MAINLINES.find { |name| run("rev-parse", "--verify", "--quiet", "#{name}^{commit}") }
+      ref && run("show", "#{base(ref)}:./#{path}")
+    end
+
+    def repository? = !run("rev-parse", "--git-dir").nil?
+
     # Where this work started: the merge base of `ref` and HEAD. A commit
     # someone else has since pushed to `ref` is not part of this change.
     def base(ref)
-      raise Error, "not a git repository: #{@root}" unless run("rev-parse", "--git-dir")
+      raise Error, "not a git repository: #{@root}" unless repository?
 
       commit = run("rev-parse", "--verify", "--quiet", "--end-of-options", "#{ref}^{commit}")
       raise Error, "cannot resolve #{ref.inspect} to a commit" unless commit

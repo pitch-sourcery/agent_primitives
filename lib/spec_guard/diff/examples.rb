@@ -79,7 +79,8 @@ module SpecGuard
       def describe(old, new, subject)
         return removed(old, subject) if new.nil?
         return notice(new, "proof/skipped", "#{subject} is now skipped") if new.skipped? && !old.skipped?
-        return if new.digest == old.digest
+        # Writing a planned example is what was asked for.
+        return if new.digest == old.digest || old.unwritten?
 
         lost = old.assertions - new.assertions
         return notice(new, "proof/weakened", "#{subject} lost #{Wording.count(lost, 'assertion')}") if lost.positive?

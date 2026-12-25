@@ -100,7 +100,7 @@ intent:
 - 2026-12-25 — added: I1.
 ```
 
-`check` fails when a clause has no proof, or when a tag names a clause that does not exist. `diff` now also reports clauses that were reworded or deleted, and history that was rewritten.
+`check` fails when a clause has no proof, when the example that proves it is empty or skipped, or when a tag names a clause that does not exist. `diff` now also reports clauses that were reworded or deleted, and history that was rewritten.
 
 You can write the tag as `guard: "orders#I1"` or `intent: "orders#I1"`; they mean the same. One example can prove several clauses: `guard: %w[orders#I1 orders#I2]`. Tag the example, not the group around it.
 
@@ -123,26 +123,61 @@ The old clause stays on record, marked as superseded, and the new one gets a new
 | `check` | Check that every written clause is proven |
 | `proofs [SCOPE]` | List the examples that prove each clause |
 | `add CAPABILITY TEXT` | Write a new clause, and its doc if there is none |
+| `plan CLAUSE FILE TEXT` | Plan a case that will prove a clause, as an empty example |
 | `supersede CLAUSE TEXT` | Replace a clause, keeping the old one on record |
 | `retire CLAUSE` | Withdraw a clause, keeping it on record |
-| `reword CLAUSE TEXT` | Change a clause while its doc is still `shaping` |
+| `reword CLAUSE TEXT` | Change a clause that is not merged yet |
+| `remove CLAUSE` | Take out a clause that is not merged yet |
 | `sync [CAPABILITY]` | Write each clause's `evaluations:` from the tags |
 | `status CAPABILITY STATUS` | Set the status of a capability |
 | `history CAPABILITY TEXT` | Add an entry to a capability's history |
 
 `spec_guard <command> --help` lists the options. `check`, `diff` and `proofs` take `--format json`. Each command exits 0 when all is well, 1 when a check failed, and 2 when it could not run.
 
-### Unfinished work
+### Plan before you build
 
-A new doc is `built`: every clause must be proven. To write clauses before their specs, use another status.
+A capability doc can also say what you intend to build. Agree on the promises, and on the cases that will prove them, before any code exists:
 
-| Status | A clause with no proof |
-| --- | --- |
-| `shaping`, `planned`, `deprecated` | is allowed |
-| `amending` (live, and being changed) | is a warning |
-| `built` | is an offence |
+```console
+$ bundle exec spec_guard add refunds "A buyer can refund an unshipped order." --status shaping
+$ bundle exec spec_guard plan 'refunds#I1' spec/models/refund_spec.rb "refunds an unshipped order"
+$ bundle exec spec_guard plan 'refunds#I1' spec/models/refund_spec.rb "refuses a shipped order"
+$ bundle exec spec_guard status refunds planned
+```
 
-If you work from written plans, `spec_guard status orders amending --plan docs/plans/refunds.md` records the plan too.
+`plan` names the spec file in the doc, and writes each case as an example with no body, which RSpec reports as pending:
+
+```ruby
+RSpec.describe "Refund" do
+  it "refunds an unshipped order", guard: "refunds#I1"
+  it "refuses a shipped order", guard: "refunds#I1"
+end
+```
+
+`spec_guard proofs refunds` then shows what is left to build:
+
+```
+refunds (planned)
+
+  I1  A buyer can refund an unshipped order.
+      spec/models/refund_spec.rb — 2 tagged examples, 2 to write
+        :4  refunds an unshipped order    to write
+        :5  refuses a shipped order       to write
+```
+
+When the work is done, run `spec_guard status refunds built`. It refuses while a clause has no proof, or while a case is empty or skipped. After that, `check` holds the doc to it.
+
+To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped.
+
+| Status | Means | A clause with no proof |
+| --- | --- | --- |
+| `shaping` | A draft | is allowed |
+| `planned` | Agreed, not built yet | is allowed |
+| `built` | Live (the default) | is an offence |
+| `amending` | Live, and being changed | is a warning |
+| `deprecated` | Withdrawn | is allowed |
+
+If you also write plans as documents, `--plan docs/plans/refunds.md` records the path in the doc's history.
 
 ## In CI
 

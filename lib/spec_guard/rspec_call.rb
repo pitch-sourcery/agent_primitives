@@ -102,6 +102,9 @@ module SpecGuard
       name.start_with?("x") || skip?(name) || block.nil? || skip_metadata? || (example? && skip_statement?)
     end
 
+    # Named, but with no code to run yet.
+    def unwritten? = example? && (block.nil? || (block.is_a?(Prism::BlockNode) && block.body.nil?))
+
     # The arguments that are part of what the example says, tags left out.
     def untagged_arguments
       arguments.flat_map { |argument| argument.is_a?(Prism::KeywordHashNode) ? argument.elements : [argument] } -
@@ -131,12 +134,15 @@ module SpecGuard
       end
     end
 
-    def off?(value) = value.is_a?(Prism::FalseNode) || value.is_a?(Prism::NilNode)
-
     def skip?(name) = %w[skip pending].include?(name)
 
+    # `skip: true` or `skip: "why"`. An expression may still let it run.
     def skip_metadata?
-      flags.any? { |flag| skip?(flag.unescaped) } || pairs.any? { |pair| skip?(key(pair)) && !off?(pair.value) }
+      flags.any? { |flag| skip?(flag.unescaped) } || pairs.any? { |pair| skip?(key(pair)) && fixed?(pair.value) }
+    end
+
+    def fixed?(value)
+      [Prism::TrueNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode].include?(value.class)
     end
 
     # An unconditional `skip` or `pending` in the body. One behind an `if` still

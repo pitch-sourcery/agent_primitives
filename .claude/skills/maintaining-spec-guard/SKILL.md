@@ -11,7 +11,7 @@ description: >-
 |---|---|
 | Reading spec files | `lib/spec_guard/rspec_call.rb`, `spec_file.rb`, `suite.rb` |
 | Reading capability docs | `lib/spec_guard/capability.rb` |
-| Writing docs and tags | `capability_editor.rb`, `capability_document.rb`, `example_tagger.rb` |
+| Writing docs and tags | `capability_editor.rb`, `capability_document.rb`, `evaluations.rb`, `example_tagger.rb`, `example_planner.rb` |
 | What `check`, `diff` and `proofs` report | The file of that name |
 | Commands, options and printed text | `lib/spec_guard/cli.rb`, `lib/spec_guard/cli/` |
 | The example skills | `examples/skills/` |

@@ -59,14 +59,16 @@ module SpecGuard
 
       def proven(row)
         ended = row.clause.ended
-        return tally(row.tagged) unless ended
+        return tally(row.tagged, row.unwritten) unless ended
 
         row.tagged.zero? ? ended : "#{ended} — #{Wording.count(row.tagged, 'example')} still tagged"
       end
 
-      def tally(number)
+      def tally(number, unwritten)
         text = Wording.count(number, "tagged example")
-        number.zero? ? @output.paint(text, :red) : text
+        return @output.paint(text, :red) if number.zero?
+
+        unwritten.zero? ? text : "#{text}, #{unwritten} to write"
       end
 
       def detail(row)
@@ -83,7 +85,7 @@ module SpecGuard
         return @output.puts "      #{file.path}  (file not found)" unless file.exists
 
         note = "  (not in this clause's `evaluations:`)" unless file.declared
-        @output.puts "      #{file.path} — #{tally(file.tagged.size)}#{note}"
+        @output.puts "      #{file.path} — #{tally(file.tagged.size, file.tagged.count(&:unwritten?))}#{note}"
         examples(file.tagged)
       end
 
@@ -101,8 +103,14 @@ module SpecGuard
         widths = [lines, titles].map { |column| column.map(&:length).max }
         examples.each_with_index do |example, index|
           @output.puts "        #{lines[index].ljust(widths[0])}  #{titles[index].ljust(widths[1])}    " \
-                       "#{Wording.count(example.assertions, 'assertion')}"
+                       "#{state(example)}"
         end
+      end
+
+      def state(example)
+        return @output.paint("to write", :yellow) if example.unwritten?
+
+        example.skipped? ? @output.paint("skipped", :yellow) : Wording.count(example.assertions, "assertion")
       end
 
       def misplaced
@@ -114,7 +122,7 @@ module SpecGuard
       end
 
       def footer
-        counts = [Wording.count(@result.rows.size, "clause"), Wording.count(@result.tagged, "tagged example")]
+        counts = [Wording.count(@result.rows.size, "clause"), tally(@result.tagged, @result.unwritten)]
         counts << Wording.count(@result.standalone.size, "other guarded example") if @result.standalone.any?
         counts << "in files changed since #{@result.base[0, 12]}" if @result.base
         @output.puts counts.join(", ")

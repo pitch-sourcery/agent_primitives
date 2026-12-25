@@ -26,9 +26,11 @@ module SpecGuard
       "check" => Command.new("", "check that every written clause is proven", %i[format]),
       "proofs" => Command.new("[SCOPE]", "list the examples that prove each clause", %i[since format]),
       "add" => Command.new("CAPABILITY TEXT", "write a new clause", %i[status why]),
+      "plan" => Command.new("CLAUSE FILE TEXT", "plan a case that will prove a clause, as an empty example", []),
       "supersede" => Command.new("CLAUSE TEXT", "replace a clause, keeping the old one on record", %i[why]),
       "retire" => Command.new("CLAUSE", "withdraw a clause, keeping it on record", %i[why]),
-      "reword" => Command.new("CLAUSE TEXT", "change a clause while its doc is still shaping", %i[why]),
+      "reword" => Command.new("CLAUSE TEXT", "change a clause that is not merged yet", %i[why]),
+      "remove" => Command.new("CLAUSE", "take out a clause that is not merged yet", %i[why]),
       "sync" => Command.new("[CAPABILITY]", "write each clause's `evaluations:` from the tags", []),
       "status" => Command.new("CAPABILITY STATUS", "set the status of a capability", %i[plan why]),
       "history" => Command.new("CAPABILITY TEXT", "add an entry to a capability's history", []),
@@ -145,18 +147,21 @@ module SpecGuard
       path, line = place.match(/\A(.+):(\d+)\z/)&.captures
       raise Error, "#{place.inspect} is not a place: write FILE:LINE" if path.nil?
 
-      relative = File.expand_path(path, project.root).delete_prefix("#{project.root}/")
-      print ExampleTagger.new(project).tag(relative, line.to_i, clause && Reference.parse!(clause))
+      print ExampleTagger.new(project).tag(relative(path), line.to_i, clause && Reference.parse!(clause))
     end
 
+    def plan(clause, path, text) = print(editor.plan(Reference.parse!(clause), relative(path), text))
     def add(capability, text, **) = print(editor.add(capability, text, **))
     def supersede(clause, text, **) = print(editor.supersede(Reference.parse!(clause), text, **))
     def retire(clause, **) = print(editor.retire(Reference.parse!(clause), **))
     def reword(clause, text, **) = print(editor.reword(Reference.parse!(clause), text, **))
+    def remove(clause, **) = print(editor.remove(Reference.parse!(clause), **))
     def sync(capability = nil) = print(editor.sync(capability))
     def status(capability, status, **) = print(editor.status(capability, status, **))
     def history(capability, text) = print(editor.history(capability, text))
     def version = print(VERSION)
+
+    def relative(path) = File.expand_path(path, project.root).delete_prefix("#{project.root}/")
 
     def editor = CapabilityEditor.new(project)
   end
