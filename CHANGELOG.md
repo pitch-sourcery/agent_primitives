@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 0.2.0.
+First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 0.2.0, so the versions go on from there.
 
 ### New
 
@@ -22,7 +22,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 - `evals` is now `check`, and `guard` is now `diff`. `proofs` keeps its name.
 - The docs live in `docs/capabilities/`. The history section is `## History`; `## Provenance` is read too.
 - Plans are optional. Set `require_plan: true` to require `plan:` on an amending doc and a `planned` history entry.
-- Finding codes that began `provenance/` now begin `history/`. `proof/removed` is reported once for each example, by name.
+- Finding codes that began `provenance/` now begin `history/`. A changed or removed proof is reported once for each example, by name, with every clause it proves.
 - A command that cannot run exits 2. A failed check still exits 1.
 - Spec files are parsed, not matched as text. A tag in a comment, a string or another method's arguments no longer counts, and neither does one built by an expression, such as `intent: names.grep(/x/)`.
 - An empty or skipped example no longer proves a clause on a `built` doc. `check` fails, and `status built` refuses.
