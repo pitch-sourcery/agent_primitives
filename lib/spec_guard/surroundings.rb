@@ -1,38 +1,41 @@
 # frozen_string_literal: true
 
 require_relative "definition"
+require_relative "file_index"
+require_relative "lists"
 
 module SpecGuard
   # Describes what stands around examples and decides whether, and how often, they
   # run: a loop, a condition, a method that defines them, or the group itself.
   class Surroundings
-    # `calls` are all the calls in the file.
-    def initialize(source, calls)
+    def initialize(source, index, lists)
       @source = source
-      @calls = calls
+      @index = index
+      @lists = lists
     end
 
+    # A list kept under a name counts as if it stood in the loop.
     def loop(node)
-      around(node, "the `#{node.name}` around it", [node.receiver, node.arguments, node.block.parameters],
-             cases: self.class.size(node.receiver, node.name))
+      list = node.receiver && @lists.resolve(node.receiver)
+      around(node, "the `#{node.name}` around it", [list, node.arguments, node.block.parameters],
+             cases: @lists.size(node))
     end
 
     # One branch of an `if` or `unless`.
     def branch(node, first:)
       word = node.is_a?(Prism::UnlessNode) ? "unless" : "if"
       around(node, "the `#{first ? word : "else` of `#{word}"}` around it", [node.predicate],
-             **outcome(Reach.truth(node.predicate, negate: first == node.is_a?(Prism::UnlessNode))))
+             runs: Reach.truth(node.predicate, negate: first == node.is_a?(Prism::UnlessNode)))
     end
 
     # Anything else that decides whether the examples in it run. `runs` is whether
     # they always or never do, or nil.
-    def condition(node, word, parts, runs: nil) = around(node, "the `#{word}` around it", parts, **outcome(runs))
+    def condition(node, word, parts, runs: nil) = around(node, "the `#{word}` around it", parts, runs: runs)
 
     # A method that defines examples runs them once for each call of it.
     def method(node)
-      calls = @calls.select { |call| call.name == node.name }
-      around(node, "the use of `#{node.name}`", [node.parameters, *calls], cases: calls.size,
-                                                                           conditional: calls.empty?)
+      around(node, "the use of `#{node.name}`", [node.parameters, *@index.calls(node.name)],
+             cases: @index.times(node.name))
     end
 
     # The class a group describes, its metadata, and what includes a shared group.
@@ -42,24 +45,16 @@ module SpecGuard
         found << Definition.new(source: @source, label: "`described_class`", node: call.node, parts: [subject],
                                 names: %w[described_class subject])
       end
-      found << around(call.node, "the metadata of `#{call.name}`", call.metadata) if call.metadata.any?
-      uses = call.shared? ? @calls.select { |node| Inclusion.of?(node, call.description) } : []
+      if call.metadata.any?
+        found << around(call.node, "the metadata of `#{call.name}`", call.metadata,
+                        runs: call.conditional? ? nil : true)
+      end
+      uses = call.shared? ? @index.uses(call.description).map(&:node) : []
       found << around(uses.first, "the use of “#{call.description}”", uses) if uses.any?
       found
     end
 
-    # How many items a list written out in the code has, or nil.
-    def self.size(node, message = nil)
-      case node
-      when Prism::ArrayNode, Prism::HashNode then node.elements.size if node.elements.grep(Prism::SplatNode).empty?
-      when Prism::IntegerNode then node.value if message == :times
-      when Prism::CallNode then size(node.receiver) if node.name == :freeze
-      end
-    end
-
     private
-
-    def outcome(runs) = { never: runs == false, conditional: runs.nil? }
 
     def around(node, label, parts, **)
       Definition.new(source: @source, label: label, node: node, parts: parts, always: true, **)

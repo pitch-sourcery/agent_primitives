@@ -12,7 +12,7 @@ module SpecGuard
       @root = root
       @directory = directory
       @files = {}
-      @included = Hash.new { |included, name| included[name] = included?(name) }
+      @included = Hash.new { |included, name| included[name] = included?(name, Set.new) }
     end
 
     # The guarded examples.
@@ -55,10 +55,21 @@ module SpecGuard
 
     private
 
-    # Support files include groups as well. Only the files that could name the
-    # group are parsed.
-    def included?(name)
-      ruby.any? { |path, text| (INCLUSION.match?(text) || text.include?(name)) && file(path).includes?(name) }
+    # Whether a spec runs the shared group, itself or through another one. `seen`
+    # holds the groups that were looked at on the way.
+    def included?(name, seen)
+      return false unless seen.add?(name)
+
+      files_that_may_include(name).any? do |path|
+        file(path).uses(name).any? { |use| use.within.nil? || included?(use.within, seen) }
+      end
+    end
+
+    # Support files include groups as well. A project can add its own way to do so,
+    # which has to name the group.
+    def files_that_may_include(name)
+      @including, @others = ruby.partition { |_, text| INCLUSION.match?(text) }.map(&:to_h) if @including.nil?
+      @including.each_key.lazy + @others.each_key.lazy.select { |path| @others[path].include?(name) }
     end
 
     # Every Ruby file in the folder, with its text.

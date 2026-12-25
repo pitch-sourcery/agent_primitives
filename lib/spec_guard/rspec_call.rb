@@ -100,6 +100,9 @@ module SpecGuard
 
     def block = node.block
 
+    # The code in the block, or nil.
+    def body = (block.body if block.is_a?(Prism::BlockNode))
+
     def description
       return "#{name.tr('_', ' ')} #{arguments.first.slice}" if inclusion?
 
@@ -143,7 +146,7 @@ module SpecGuard
     def conditional? = !inclusion? && left_out.include?(nil)
 
     # Named, but with no code to run yet.
-    def unwritten? = example? && !inclusion? && (block.nil? || (block.is_a?(Prism::BlockNode) && block.body.nil?))
+    def unwritten? = example? && !inclusion? && (block.nil? || (block.is_a?(Prism::BlockNode) && body.nil?))
 
     # The arguments that are part of what the example says, tags left out.
     def untagged_arguments

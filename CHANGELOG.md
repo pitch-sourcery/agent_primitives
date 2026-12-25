@@ -6,7 +6,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 
 ### New
 
-- `diff --all` covers the whole suite with no tags. It reports examples that were removed, skipped, emptied, or lost assertions or loop cases.
+- `diff --all` covers the whole suite with no tags. It reports examples that were removed, skipped, emptied, or lost assertions or loop cases, and conditions that can now skip them.
 - `diff` follows what an example depends on in its own file: `let`, `subject`, hooks, helper methods, matchers, constants, shared groups, and any loop or condition around it. It reports each change once, as `setup/changed` or `setup/weakened`, with the number of examples that depend on it.
 - `guard: true` guards an example with no capability doc. It also works on a group, and as `:guard`.
 - `guard: "orders#I2"` names a clause, the same as `intent: "orders#I2"`.

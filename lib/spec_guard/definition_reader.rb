@@ -14,7 +14,11 @@ module SpecGuard
     # These define a method under the name in their first argument.
     DEFINERS = %w[define_method matcher define alias_method alias_matcher define_negated_matcher].freeze
     # These change nothing for the examples that are there.
-    HARMLESS = /\A(?:require|require_relative|private|public|pending|skip|it_\w+)\z/
+    HARMLESS = %w[require require_relative pending skip].freeze
+    # These only change who can call the methods after them, or in their brackets.
+    VISIBILITY = %w[private public protected module_function].freeze
+    # What an `around` calls on its example to run it.
+    RUNNERS = %w[run call to_proc method tap then].freeze
 
     # The statements that give something a name, or may.
     NAMED = [Prism::CallNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode,
@@ -22,8 +26,9 @@ module SpecGuard
 
     attr_reader :definitions
 
-    # `macros` are the methods that define examples, so a call of one is growth.
-    def self.read(source, node, macros: [])
+    # `macros` holds the methods of the file. The value is true for one that only
+    # defines examples, so that another call of it is only growth.
+    def self.read(source, node, macros: {})
       reader = new(source, macros)
       node&.accept(reader)
       reader.definitions
@@ -53,22 +58,19 @@ module SpecGuard
       end
     end
 
-    def visit_def_node(node)
-      add("the method `#{node.name}`", node, [node.parameters, node.body], names: [node.name.to_s], body: node.body)
+    def visit_def_node(node) = method(node, names: [node.name.to_s])
+
+    def visit_class_node(node) = container("the class", node, [node.superclass])
+
+    def visit_module_node(node) = container("the module", node, [])
+
+    # A constant in a namespace is found by the first part of its name, which is
+    # what code that uses it has to say.
+    def visit_constant_path_write_node(node)
+      add("`#{node.target.slice}`", node, [node.value], names: [first_part(node.target)])
     end
 
-    # A class or module may be one from the app, opened again.
-    def visit_class_node(node)
-      constant("the class ", node.constant_path, node, [node.superclass, node.body], always: true)
-    end
-
-    def visit_module_node(node) = constant("the module ", node.constant_path, node, [node.body], always: true)
-
-    def visit_constant_path_write_node(node) = constant("", node.target, node, [node.value])
-
-    def visit_constant_write_node(node)
-      add("`#{node.name}`", node, [node.value], names: [node.name.to_s], cases: Surroundings.size(node.value))
-    end
+    def visit_constant_write_node(node) = add("`#{node.name}`", node, [node.value], names: [node.name.to_s])
 
     def visit_local_variable_write_node(node) = add("`#{node.name}`", node, [node.value], names: ["=#{node.name}"])
 
@@ -76,12 +78,16 @@ module SpecGuard
 
     def own(node, name)
       case name
-      when HARMLESS, *@macros then nil
+      when *HARMLESS then nil
+      when *VISIBILITY then node.arguments&.arguments.to_a.grep(Prism::DefNode).each { |method| method.accept(self) }
       when VALUES then value(name[/\A(?:let|subject)/], node)
       when *HOOKS then hook(name, node)
-      else other(node, title(node))
+      else other(node, title(node)) unless growth?(name)
       end
     end
+
+    # A method that only defines examples, here or by its name in another file.
+    def growth?(name) = @macros.fetch(name) { name.start_with?("it_") }
 
     def title(node)
       return first_line(node).sub(/\s+do\z/, "") if node.name == :include_context
@@ -94,17 +100,40 @@ module SpecGuard
     # A wrapper around examples counts only for those inside it, but what it
     # defines is there for the whole group.
     def other(node, label)
-      return visit_child_nodes(node) if RspecCall.in?(node)
+      return inside(node) if RspecCall.in?(node)
 
-      add("`#{label}`", node, [node], always: true, conditional: jumps?(node))
+      add("`#{label}`", node, [node], always: true, body: node, runs: Reach.jumps?(node) ? nil : true)
     end
 
-    # `next if …`, which leaves out the examples after it.
-    def jumps?(node)
-      return false unless node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
-
-      node.statements&.body.to_a.any? { |statement| Reach.jump?(statement) }
+    # Brackets are part of an expression, such as `(1..3).each`.
+    def inside(node)
+      node.compact_child_nodes.grep_v(Prism::ParenthesesNode).each do |child|
+        child.is_a?(Prism::StatementsNode) ? child.accept(self) : inside(child)
+      end
     end
+
+    def method(node, **)
+      add("the method `#{node.name}`", node, [node.parameters, node.body], body: node.body, **)
+    end
+
+    # A class or module may be one from the app, opened again, so everything in it
+    # counts. Its methods stand apart, because most examples do not call them all.
+    def container(kind, node, parts)
+      methods, rest = if node.body.is_a?(Prism::StatementsNode)
+                        node.body.body.partition do |part|
+                          method?(part)
+                        end
+                      else
+                        [[], [node.body]]
+                      end
+      add("#{kind} `#{node.constant_path.slice}`", node, parts + rest, names: [first_part(node.constant_path)],
+                                                                       always: true)
+      methods.each { |part| method(part, names: [part.name.to_s, ".#{part.name}"], always: true) }
+    end
+
+    def method?(node) = node.is_a?(Prism::DefNode)
+
+    def first_part(path) = path.slice.delete_prefix("::").split("::").first
 
     def value(kind, node)
       name = literal(node)
@@ -116,22 +145,35 @@ module SpecGuard
       scopes = node.arguments&.arguments.to_a
       idle = scopes.any? { |scope| !HOOK_SCOPES.include?(RspecCall.text_of(scope)) }
       add("`#{name}`", node, [node.arguments, node.block],
-          always: true, idle: idle, body: node.block,
-          never: name == "around" && !idle && unused_parameter?(node.block))
+          always: true, idle: idle, body: node.block, runs: name != "around" || idle || runs?(node.block))
     end
 
-    # An `around` that does nothing with its example never runs it.
-    def unused_parameter?(block)
-      return false unless block.is_a?(Prism::BlockNode) && block.parameters.is_a?(Prism::BlockParametersNode)
+    # Whether an `around` runs its example: true, false, or nil for only sometimes.
+    def runs?(block)
+      return true unless block.is_a?(Prism::BlockNode)
 
-      name = block.parameters.parameters&.requireds&.first
-      name.is_a?(Prism::RequiredParameterNode) && !Names.in([block.body]).include?("=#{name.name}")
+      example = example_name(block)
+      return true if example.nil?
+      return false unless mentions?(Names.in([block.body]), example)
+
+      mentions?(Certain.in([block.body], blocks: true), example) || nil
     end
 
-    # A constant in a namespace is found by the first part of its name, which is
-    # what code that uses it has to say.
-    def constant(kind, path, node, parts, **)
-      add("#{kind}`#{path.slice}`", node, parts, **, names: [path.slice.delete_prefix("::").split("::").first])
+    # What the block calls its example, or nil when that is not clear.
+    def example_name(block)
+      case block.parameters
+      when Prism::BlockParametersNode
+        first = block.parameters.parameters&.requireds&.first
+        "=#{first.name}" if first.is_a?(Prism::RequiredParameterNode)
+      when Prism::NumberedParametersNode then "=_1"
+      else "=it"
+      end
+    end
+
+    # Whether the example is run or handed on, and not only asked for its name.
+    def mentions?(names, example)
+      asked = names.count { |name| name.start_with?("#{example}.") && !RUNNERS.include?(name.split(".").last) }
+      names.count(example) > asked
     end
 
     def shared(call)
@@ -139,7 +181,8 @@ module SpecGuard
 
       # With metadata, it can apply to groups that do not name it.
       add("the shared group “#{call.description}”", call.node, [call.block],
-          names: ["shared #{call.description}"], always: call.metadata.any?)
+          names: ["shared #{call.description}"], always: call.metadata.any?,
+          provides: self.class.read(@source, call.block.body).flat_map(&:names))
     end
 
     def literal(node)

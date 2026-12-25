@@ -43,33 +43,33 @@ module SpecGuard
 
     # The names of the shared groups around it. One with metadata can be included
     # by that alone, so it is left out.
-    def shared_groups
-      @groups.select { |group| group.shared? && group.plain? }.map(&:description)
-    end
+    def shared_groups = @groups.select { |group| group.shared? && group.plain? }.map(&:description)
 
     def unwritten? = @call.unwritten?
 
     def skipped?
-      calls.any?(&:skipped?) || setup.any?(&:never?) || cases.zero? ||
-        [own_skip, *setup.map(&:skip)].compact.any? { |name| !@setup.defines?(name) }
+      return @skipped if defined?(@skipped)
+
+      @skipped = calls.any?(&:skipped?) || @setup.skips?(@call.inclusion? ? [] : Certain.in([@call.body]))
     end
 
-    # Whether a condition in its own code, or around it, can skip it.
-    def skippable?
-      [*calls, *setup].any?(&:conditional?) || (uses & Reach::SKIPS).any? { |name| !@setup.defines?(name) }
-    end
+    # The conditions in its own code that can skip it.
+    def own_skips = uses.count { |name| @setup.skip?(name) } + (@call.conditional? ? 1 : 0)
 
-    # How often it runs, as far as its file tells.
+    # The same, with those in what it depends on.
+    def skips = own_skips + setup.count { |definition| skippable?(definition) }
+
+    def skippable?(definition) = @setup.skippable?(definition)
+
+    # How often it runs, or nil when that is not known.
     def cases = @setup.cases
 
-    # Whether it runs the shared group with this name.
-    def includes?(group)
-      @call.inclusion? && Inclusion.of?(@call.node, group) && !place.include?(group) && !skipped?
-    end
+    # Whether it stands for the examples of a shared group, at this call.
+    def inclusion?(node) = @call.inclusion? && @call.node.equal?(node)
 
     # Its own, and those in the setup it uses. The first one in a method it calls
     # is counted as its own.
-    def assertions = own_assertions + setup.sum(&:assertions) - helpers.size
+    def assertions = own_assertions + @setup.assertions - helpers.map { |name| name.delete_prefix(".") }.uniq.size
 
     # Each call of a method that asserts counts as one.
     def own_assertions
@@ -101,7 +101,5 @@ module SpecGuard
     def helpers
       @helpers ||= uses & setup.select { |found| found.method? && found.assertions.positive? }.flat_map(&:names)
     end
-
-    def own_skip = @call.inclusion? ? nil : Reach.skip_in(@call.block)
   end
 end

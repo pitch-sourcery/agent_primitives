@@ -67,7 +67,7 @@ RSpec.describe SpecGuard::Diff::Setups do
 
   {
     "a constant" => ["= 100", "= 9", "`LIMIT` changed"],
-    "a class" => ["sum.positive?", "true", "the class `FakeBank` changed"],
+    "a class" => ["sum.positive?", "true", "the method `charge` changed"],
     "the subject" => ["build(:order,", "build(:invoice,", "`subject(:order)` changed"],
     "an eager `let!` that nothing names" => ["create(:audit)", "nil", "`let!(:audit)` changed"],
     "a hook" => ["{ sign_in(account) }", "{ sign_out }", "`before` changed"],

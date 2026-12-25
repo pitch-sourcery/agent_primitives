@@ -20,7 +20,7 @@ module SpecGuard
       def findings(all: false)
         found = standalone + linked
         found += unguarded if all
-        found + Setups.new(@pairs).findings + unreadable
+        found + Setups.new(@pairs, @before, @after).findings + unreadable
       end
 
       private
@@ -116,7 +116,7 @@ module SpecGuard
       def stopped(old, new)
         return if old.skipped?
         return ["proof/skipped", "is now skipped"] if new.skipped?
-        return ["proof/skipped", "can now be skipped"] if new.skippable? && !old.skippable?
+        return ["proof/skipped", "can now be skipped"] if new.own_skips > old.own_skips && new.skips > old.skips
 
         group = @after.unused_group(new)
         return if group.nil? || @before.unused_group(old)

@@ -6,9 +6,23 @@ module SpecGuard
   # The definitions one example depends on, in its own file. Names are looked up
   # the way RSpec does it: from the innermost group outwards.
   class Setup
+    # The definitions in one group, or around it. All its examples share them.
+    class Scope
+      attr_reader :always
+
+      def initialize(definitions)
+        @always = definitions.select(&:always?)
+        @named = definitions.each_with_object({}) do |definition, named|
+          definition.names.each { |name| (named[name] ||= []) << definition }
+        end
+      end
+
+      def named(name) = @named.fetch(name, [])
+    end
+
     IMPLICIT_SUBJECT = %w[is_expected should should_not].freeze
 
-    # `scopes` holds the definitions of each scope, innermost first.
+    # `scopes` are those around the example, innermost first.
     def initialize(node, scopes)
       @node = node
       @scopes = scopes
@@ -18,28 +32,60 @@ module SpecGuard
       @definitions ||= begin
         @found = {}.compare_by_identity
         @scopes.each_with_index do |scope, depth|
-          scope.select(&:always?).each { |definition| follow(definition, depth) }
+          scope.always.each { |definition| follow(definition, depth) }
         end
-        Names.in([@node]).uniq.each { |name| look_up(name, 0) }
+        uses.uniq.each { |name| look_up(name, 0) }
         @found.keys
       end
     end
 
-    # Whether the file gives the name a meaning of its own.
-    def defines?(name) = definitions.any? { |definition| definition.names.include?(name) }
+    # The assertions in the setup. A method that nothing calls adds none.
+    def assertions
+      @assertions ||= begin
+        used = reached(uses + running.flat_map(&:uses), &:uses)
+        definitions.select { |found| !found.method? || used.intersect?(found.names) }.sum(&:assertions)
+      end
+    end
 
-    # How often the lists around the example run it, as far as the file tells.
+    # Whether the example is always skipped. `names` is what its own code always uses.
+    def skips?(names)
+      definitions.any?(&:never?) ||
+        reached(names + running.flat_map(&:certain), &:certain).any? { |name| skip?(name) }
+    end
+
+    # Whether a definition can keep the example from running.
+    def skippable?(definition) = definition.conditional? || definition.skips.any? { |name| skip?(name) }
+
+    # Whether this is the `skip` or `pending` of RSpec, and not one of the file's own.
+    def skip?(name)
+      Reach::SKIPS.include?(name) &&
+        definitions.none? { |found| found.names.include?(name) || found.provides.include?(name) }
+    end
+
+    # How often the loops around the example run it, or nil when that is not known.
     def cases
-      definitions.select(&:always?).filter_map { |definition| cases_of(definition) }.inject(1, :*)
+      cases = definitions.map(&:cases)
+      cases.inject(1, :*) if cases.all?
     end
 
     private
 
-    # A list can be written out in the loop or kept in a constant.
-    def cases_of(definition)
-      return definition.cases if definition.cases
+    def uses = @uses ||= Names.in([@node])
 
-      definitions.find { |other| other.cases && other.names.intersect?(definition.uses) }&.cases
+    # What runs for the example without being called.
+    def running = definitions.select { |found| found.always? && !found.method? }
+
+    # The names, and those that the definitions behind them use in turn.
+    def reached(names)
+      reached = Set.new
+      names = names.dup
+      scope = Scope.new(definitions)
+      while (name = names.shift)
+        next unless reached.add?(name)
+
+        scope.named(name).each { |found| names.concat(yield(found)) }
+      end
+      reached
     end
 
     def follow(definition, depth)
@@ -55,10 +101,8 @@ module SpecGuard
 
     def look_up(name, from)
       name = "subject" if IMPLICIT_SUBJECT.include?(name)
-      depth = (from...@scopes.size).find { |index| defined_in(index, name).any? }
-      defined_in(depth, name).each { |definition| follow(definition, depth) } if depth
+      depth = (from...@scopes.size).find { |index| @scopes[index].named(name).any? }
+      @scopes[depth].named(name).each { |definition| follow(definition, depth) } if depth
     end
-
-    def defined_in(depth, name) = @scopes[depth].select { |definition| definition.names.include?(name) }
   end
 end

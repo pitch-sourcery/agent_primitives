@@ -25,9 +25,8 @@ module SpecGuard
       super
     end
 
-    def visit_if_node(node) = Reach.taken(node) == false ? visit_else(node) : super
-
-    def visit_unless_node(node) = Reach.taken(node) == false ? visit_else(node) : super
+    def visit_if_node(node) = [node.predicate, *Reach.branches(node)].each { |part| part.accept(self) }
+    alias visit_unless_node visit_if_node
 
     def visit_statements_node(node)
       node.body.each do |statement|
@@ -37,11 +36,6 @@ module SpecGuard
     end
 
     private
-
-    # Prism has renamed the method that returns the `else` part.
-    def visit_else(node)
-      node.compact_child_nodes.each { |child| child.accept(self) unless child.equal?(node.statements) }
-    end
 
     def assertion?(node)
       name = node.name.to_s

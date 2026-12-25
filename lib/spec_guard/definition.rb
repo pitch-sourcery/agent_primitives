@@ -1,22 +1,25 @@
 # frozen_string_literal: true
 
 require "prism"
-require_relative "names"
-require_relative "reach"
+require_relative "assertion_counter"
+require_relative "certain"
 
 module SpecGuard
   # Something in a spec file that an example can depend on: a `let`, a `before`, a
   # helper method, a constant, or a loop or condition around it.
   class Definition
-    attr_reader :label, :names, :cases
+    attr_reader :label, :names, :cases, :provides
 
-    # `parts` are the nodes that make it what it is. `always` means that it affects
-    # every example in its group, used by name or not. `body` is the code that runs
-    # as part of an example. `idle` means that this code may not run at all, and
-    # `never` that the examples do not. `conditional` leaves that to a condition.
-    # `cases` is how often they run.
-    def initialize(source:, label:, node:, parts:, names: [], always: false, body: nil, idle: false, never: false,
-                   conditional: false, cases: nil)
+    # `parts` are the nodes that make it what it is, and `body` the code that runs
+    # as part of an example.
+    #
+    # - `always`: it affects every example in its group, used by name or not.
+    # - `idle`: its body may not run at all.
+    # - `runs`: whether it lets the examples run, or nil when a condition decides.
+    # - `cases`: how often it runs them, or nil when that is not known.
+    # - `provides`: the names that a shared group defines for who includes it.
+    def initialize(source:, label:, node:, parts:, names: [], always: false, body: nil, idle: false, runs: true,
+                   cases: 1, provides: [])
       @source = source
       @label = label
       @node = node
@@ -25,38 +28,38 @@ module SpecGuard
       @always = always
       @body = body
       @idle = idle
-      @never = never
-      @conditional = conditional
+      @runs = runs
       @cases = cases
+      @provides = provides
     end
 
     def always? = @always
 
-    def never? = @never
+    def never? = @runs == false || cases == 0 # rubocop:disable Style/NumericPredicate -- it can be nil
 
-    def conditional? = @conditional
+    def conditional? = @runs.nil?
 
-    def method? = @node.is_a?(Prism::DefNode) && !always?
+    def method? = @node.is_a?(Prism::DefNode)
 
     def line = @node.location.start_line
 
     def column = @node.location.start_column + 1
 
-    def text
-      @text ||= @parts.map do |part|
-        part.is_a?(Prism::BlockNode) ? @source.inside(part) : @source.text(part)
-      end.join("\n")
-    end
+    def text = @text ||= [*@parts.map { |part| text_of(part) }, cases].join("\n")
 
     def assertions = @assertions ||= @idle ? 0 : @parts.sum { |part| AssertionCounter.count(part) }
 
     # What it depends on in turn.
     def uses = @uses ||= Names.in(@parts).uniq
 
-    # The `skip` or `pending` that it always reaches, or nil.
-    def skip = @idle ? nil : Reach.skip_in(@body)
+    # What its body uses each time it runs.
+    def certain = @certain ||= @idle ? [] : Certain.in([@body])
 
-    # Whether it can skip an example, always or on a condition.
-    def skips? = !@body.nil? && !@idle && Names.in([@body]).intersect?(Reach::SKIPS)
+    # The `skip` and `pending` in its body.
+    def skips = @skips ||= Names.in([@body]) & Reach::SKIPS
+
+    private
+
+    def text_of(part) = part.is_a?(Prism::BlockNode) ? @source.inside(part) : @source.text(part)
   end
 end

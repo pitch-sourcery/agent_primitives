@@ -16,27 +16,6 @@ module SpecGuard
       def misplaced? = !group.nil?
     end
 
-    # Collects every call, and the names of the methods that define examples.
-    class Index < Prism::Visitor
-      attr_reader :calls, :macros
-
-      def initialize
-        super
-        @calls = []
-        @macros = []
-      end
-
-      def visit_call_node(node)
-        @calls << node
-        super
-      end
-
-      def visit_def_node(node)
-        @macros << node.name.to_s if RspecCall.in?(node)
-        super
-      end
-    end
-
     attr_reader :path, :examples, :tags, :findings, :calls, :content
 
     def initialize(path, content)
@@ -47,19 +26,20 @@ module SpecGuard
       @tags = []
       @findings = []
       @calls = []
-      @definitions = {}.compare_by_identity
-      @index = Index.new.tap { |index| @source.root.accept(index) }
-      @surroundings = Surroundings.new(@source, @index.calls)
+      @scopes = {}.compare_by_identity
+      @index, lists = [FileIndex, Lists].map { |reader| reader.new.tap { |visitor| @source.root.accept(visitor) } }
+      @surroundings = Surroundings.new(@source, @index, lists)
       @source.root.accept(ExampleReader.new(@surroundings) { |call, scopes| read(call, scopes) })
       invalid unless valid?
     end
 
     def valid? = @source.valid?
 
-    # Whether something in the file runs the shared group with this name.
-    def includes?(group)
-      examples.any? { |example| example.includes?(group) } ||
-        @index.calls.any? { |node| RspecCall.from(node).nil? && Inclusion.of?(node, group) }
+    # The calls that run the shared group with this name.
+    def uses(group)
+      @index.uses(group).reject do |use|
+        examples.any? { |example| example.inclusion?(use.node) && example.skipped? }
+      end
     end
 
     private
@@ -69,21 +49,29 @@ module SpecGuard
       references = read_tags(call)
       return unless call.example?
 
-      setup = Setup.new(call.node, [@source.root, *scopes].reverse.map { |scope| definitions(scope) })
+      setup = Setup.new(call.node, [@source.root, *scopes].reverse.map { |around| scope(around) })
       @examples << Example.new(path: path, source: @source, call: call, groups: scopes.grep(RspecCall),
                                references: references, setup: setup)
     end
 
-    def definitions(scope)
-      @definitions[scope] ||=
-        case scope
-        when Definition then [scope]
-        when RspecCall then directly_in(scope.block.body) + @surroundings.group(scope)
-        else directly_in(scope.statements)
-        end
+    def scope(around) = @scopes[around] ||= Setup::Scope.new(definitions(around))
+
+    def definitions(around)
+      case around
+      when Definition then [around]
+      when RspecCall then directly_in(around.body) + @surroundings.group(around)
+      else directly_in(around.statements)
+      end
     end
 
-    def directly_in(node) = DefinitionReader.read(@source, node, macros: @index.macros)
+    def directly_in(node) = DefinitionReader.read(@source, node, macros: macros)
+
+    # The methods of the file, and whether each does nothing but define examples.
+    def macros
+      @macros ||= @index.methods.to_h do |node|
+        [node.name.to_s, RspecCall.in?(node) && DefinitionReader.read(@source, node.body).empty?]
+      end
+    end
 
     def read_tags(call)
       call.clause_values.filter_map do |text, tag|

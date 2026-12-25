@@ -66,6 +66,11 @@ RSpec.describe SpecGuard::Check do
     "is in a shared group that only a skipped group includes" =>
       ["shared_examples('b') { it('a', guard: 'comment_threads#I1') { expect(1).to eq(1) } }\n" \
        "xcontext('c') { include_examples 'b' }", "proof/unused"],
+    "is in a shared group that only an unused one includes" =>
+      ["shared_examples('b') { it('a', guard: 'comment_threads#I1') { expect(1).to eq(1) } }\n" \
+       "shared_examples('c') { include_examples 'b' }", "proof/unused"],
+    "uses a helper that skips" =>
+      ['def later = skip("no"); it("a", guard: "comment_threads#I1") { later; expect(1).to eq(1) }', "proof/skipped"],
     "uses a `let` that skips" =>
       ['let(:user) { skip "later" }; it("a", guard: "comment_threads#I1") { expect(user).to be }', "proof/skipped"]
   }.each do |state, (example, code)|
@@ -88,6 +93,19 @@ RSpec.describe SpecGuard::Check do
     "under a hook that skips on a condition" => 'before { skip if ENV["CI"] }; %s',
     "in a shared group with a name made in a loop" =>
       "shared_examples('s 1') { %s }; [1].each { |n| include_examples \"s \#{n}\" }",
+    "with a hook that uses an empty constant" => "NONE = [].freeze; before { @all = NONE }; %s",
+    "in a loop over a list that is filled later" => "rows = []; rows << 1; rows.each { %s }",
+    "whose helper skips when it is called on a condition" =>
+      'def later = skip("no"); before { later if ENV["X"] }; %s',
+    "whose helper returns before it skips" =>
+      'def ready = (return if ENV["X"]; skip("no")); before { ready }; %s',
+    "with a skip in a block that may not be called" => "before { on_mac { skip } }; %s",
+    "under an `around` that hands its example on" => "around { |example| travel(&example) }; %s",
+    "in a method called by its name" => "def self.adds = %s; send(:adds)",
+    "in a group with the name of the shared group it includes" =>
+      'shared_examples("s") { %s }; describe("s") { include_examples "s" }',
+    "in a shared group that another one includes" =>
+      'shared_examples("s") { %s }; shared_examples("t") { include_examples "s" }; include_examples "t"',
     "in a shared group that a project's own method includes" => 'shared_examples("s") { %s }; it_acts_like "s"'
   }.each do |place, body|
     it "accepts an example #{place}" do
