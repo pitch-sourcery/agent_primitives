@@ -66,6 +66,9 @@ module SpecGuard
 
     def clause(id) = clauses.find { |clause| clause.id == id }
 
+    # What a tag calls one of the clauses.
+    def reference(clause) = Reference.new(capability: name, clause_id: clause.id)
+
     # The first line matching the pattern, or 1.
     def line_of(pattern) = (@lines.index { |line| pattern.match?(line) } || 0) + 1
 

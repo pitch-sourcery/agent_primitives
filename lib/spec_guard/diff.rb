@@ -14,8 +14,8 @@ module SpecGuard
       def clean? = findings.empty?
     end
 
-    # `all` covers the examples with no tag as well, but reports only the ones
-    # that were removed, skipped or lost assertions.
+    # `all` covers the examples with no tag as well, but reports only losses. nil
+    # leaves it to the settings.
     def initialize(project, base: "HEAD", all: nil)
       @project = project
       @all = all

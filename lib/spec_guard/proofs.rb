@@ -62,9 +62,8 @@ module SpecGuard
 
     def rows_of(capability)
       capability.clauses.map do |clause|
-        reference = Reference.new(capability: capability.name, clause_id: clause.id)
         Row.new(capability: capability.name, status: capability.status, clause: clause,
-                files: files(clause, reference))
+                files: files(clause, capability.reference(clause)))
       end
     end
 

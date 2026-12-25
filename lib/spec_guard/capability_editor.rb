@@ -69,7 +69,7 @@ module SpecGuard
         restore(document, capability, restored)
         document.add_history(entry("dropped: #{clause.id} “#{Wording.one_line(clause.text)}”", why))
       end
-      ["#{reference} is removed", *after_removal(reference, restored.map { |other| "#{capability.name}##{other.id}" })]
+      ["#{reference} is removed", *after_removal(reference, restored.map { |other| capability.reference(other) })]
     end
 
     # Replaces a clause with a new one, and keeps the old one on record.
@@ -134,7 +134,7 @@ module SpecGuard
       lost, changes = evaluations.changes.partition { |_, paths| paths.empty? }.map(&:to_h)
       edit(capability) { |document| write_evaluations(document, changes) } if changes.any?
       evaluations.describe(changes) +
-        lost.keys.map { |clause| "#{capability.name}##{clause.id}: no example is tagged, so its list was left alone" }
+        lost.keys.map { |clause| "#{capability.reference(clause)}: no example is tagged, so its list was left alone" }
     end
 
     def evaluations(capability) = Evaluations.new(@project.suite, capability)

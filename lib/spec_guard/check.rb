@@ -123,7 +123,7 @@ module SpecGuard
       # A withdrawn capability owes no proof, so its specs can go.
       return [] if capability.status == "deprecated"
 
-      reference = Reference.new(capability: capability.name, clause_id: clause.id)
+      reference = capability.reference(clause)
       clause.evaluations.filter_map do |path|
         if !File.exist?(@project.path(path))
           report(:error, capability, "evaluation/missing-file", "#{clause.id} names #{path}, which does not exist",
@@ -138,7 +138,7 @@ module SpecGuard
     # A built clause is not proven by an example that does nothing. One with no
     # assertion in its own file may have it in a helper elsewhere, so that warns.
     def idle(capability, clause)
-      reference = Reference.new(capability: capability.name, clause_id: clause.id)
+      reference = capability.reference(clause)
       suite.proofs[reference].filter_map do |example|
         if example.unwritten? then proof(:error, example, "proof/unwritten", "has no body, so", reference)
         elsif example.skipped? then proof(:error, example, "proof/skipped", "is skipped, so", reference)

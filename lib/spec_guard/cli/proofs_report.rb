@@ -72,10 +72,10 @@ module SpecGuard
       end
 
       def detail(row)
-        ended = row.clause.ended
+        clause = row.clause
+        ended = "  [#{clause.ended}]" if clause.ended
         @output.puts
-        @output.puts "  #{@output.paint(row.clause.id,
-                                        :bold)}  #{Wording.one_line(row.clause.text)}#{"  [#{ended}]" if ended}"
+        @output.puts "  #{@output.paint(clause.id, :bold)}  #{Wording.one_line(clause.text)}#{ended}"
         return @output.puts "      no evaluations" if row.files.empty?
 
         row.files.each { |file| coverage(file) }

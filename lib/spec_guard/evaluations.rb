@@ -33,14 +33,12 @@ module SpecGuard
     end
 
     def describe(changes)
-      changes.map { |clause, paths| "#{@capability.name}##{clause.id}: #{difference(clause.evaluations, paths)}" }
+      changes.map { |clause, paths| "#{@capability.reference(clause)}: #{difference(clause.evaluations, paths)}" }
     end
 
     private
 
-    def proofs(clause)
-      @suite.proofs[Reference.new(capability: @capability.name, clause_id: clause.id)]
-    end
+    def proofs(clause) = @suite.proofs[@capability.reference(clause)]
 
     def difference(old, new)
       changes = (new - old).map { |path| "+ #{path}" } + (old - new).map { |path| "- #{path}" }
