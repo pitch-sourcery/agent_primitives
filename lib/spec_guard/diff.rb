@@ -25,18 +25,36 @@ module SpecGuard
     def call
       git = Git.new(@project.root)
       commit = git.base(@base)
-      git.checkout(commit, [@project.config.docs, @project.config.specs]) do |directory|
-        Result.new(findings: compare(@project.at(directory)), base: commit, all: @all,
+      config = config_at(git, commit)
+      git.checkout(commit, [config.docs, config.specs]) do |directory|
+        Result.new(findings: compare(Project.new(directory, config: config)), base: commit, all: @all,
                    capabilities: @project.capabilities.size)
       end
     end
 
     private
 
+    # The folders that held the specs and docs then, so that settings cannot move
+    # them out of sight. A folder that did not exist then is looked for where it
+    # is now.
+    def config_at(git, commit)
+      settings = settings_at(git, commit)
+      folders = %i[docs specs].to_h do |key|
+        folder = settings.public_send(key)
+        [key, git.folder?(commit, folder) ? folder : @project.config.public_send(key)]
+      end
+      @project.config.with(**folders)
+    end
+
+    def settings_at(git, commit)
+      Config.parse(git.file(commit, Config::FILE) || "")
+    rescue Error
+      Config.new
+    end
+
     def compare(before)
       ensure_examples!(before)
-      examples = Examples.new(before, @project)
-      Finding.sort(Docs.new(before, @project).findings + examples.findings + (@all ? examples.unguarded : []))
+      Finding.sort(Docs.new(before, @project).findings + Examples.new(before, @project).findings(all: @all))
     end
 
     # A quiet run must mean that something was compared.

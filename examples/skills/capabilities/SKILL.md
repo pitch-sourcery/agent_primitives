@@ -68,9 +68,11 @@ spec_guard sync
 
 **Reading `diff`.** Run it before you hand work over, on the final commit, and report every notice.
 
-- **A proof got smaller** (`proof/removed`, `proof/weakened`, `proof/skipped`, `evaluation/dropped`, `evaluation/relayered`): yours. Restore it, unless the user asked for it or you can name the example that replaces it.
+- **A proof got smaller** (`proof/removed`, `proof/weakened`, `proof/skipped`, `setup/weakened`, `evaluation/dropped`, `evaluation/relayered`): yours. Restore it, unless the user asked for it or you can name the example that replaces it.
 - **A promise moved** (`intent/rewritten`, `intent/vanished`, `doc/removed`, `status/downgraded`, `history/rewritten`): the user's. Stop and show it. Never write a history entry to silence it.
-- **Expected in planned work** (`intent/deactivated`, `proof/changed`, `evaluation/moved`, `status/closed-out`): check it against what was asked, and report it.
+- **Expected in planned work** (`intent/deactivated`, `proof/changed`, `setup/changed`, `evaluation/moved`, `status/closed-out`): check it against what was asked, and report it.
+- **`setup/…`** is about a `let`, a hook or a helper that guarded examples in the same file use. Check that each of them can still fail for the same reason. A change in another file is not reported, so read those yourself.
+- **`spec/invalid`:** the file is not valid Ruby. Fix it and run `diff` again.
 - **`doc/unreadable`:** the file was edited by hand. Restore it from git and make the change with a command.
 
 ## Status

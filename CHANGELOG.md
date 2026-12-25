@@ -7,6 +7,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 ### New
 
 - `diff --all` covers the whole suite with no tags. It reports examples that were removed, skipped, or lost assertions.
+- `diff` follows what an example uses in its own file: `let`, `subject`, hooks, helper methods, constants, shared groups and loops. It reports each change once, as `setup/changed` or `setup/weakened`, with the number of examples that depend on it.
 - `guard: true` guards an example with no capability doc. It also works on a group, and as `:guard`.
 - `guard: "orders#I2"` names a clause, the same as `intent: "orders#I2"`.
 - `plan` writes a case that is still to be built, as an empty example, and names its file in the doc. A doc can then say what to build before any code exists.
@@ -23,7 +24,8 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 - A command that cannot run exits 2. A failed check still exits 1.
 - Spec files are parsed, not matched as text. A tag in a comment, a string or another method's arguments no longer counts, and neither does one built by an expression, such as `intent: names.grep(/x/)`.
 - An empty or skipped example no longer proves a clause on a `built` doc. `check` fails, and `status built` refuses.
-- `diff` ignores changes to comments, blank lines and tags. It used to report them as a changed proof.
+- `check` warns when the example that proves a clause has no assertion in its file (`proof/no-assertion`), and fails on a spec file that is not valid Ruby (`spec/invalid`).
+- `diff` ignores changes to comments, blank lines, line breaks, indentation and tags. It used to report them as a changed proof.
 
 ### Removed
 
@@ -32,6 +34,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 
 ### Fixed
 
+- `diff` missed specs in a folder marked `export-ignore` in `.gitattributes`, and specs that a change to the settings had moved out of sight.
 - `proofs --since` found nothing when the app was in a subdirectory of its repository.
 
 ### Moving from agent_primitives

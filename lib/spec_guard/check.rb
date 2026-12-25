@@ -58,7 +58,7 @@ module SpecGuard
       capability.findings + plan_findings(capability) +
         capability.active_clauses.flat_map do |clause|
           (clause.evaluations.empty? ? unproven(capability, clause) : evaluations(capability, clause)) +
-            (capability.built? ? not_run(capability, clause) : [])
+            (capability.built? ? idle(capability, clause) : [])
         end
     end
 
@@ -122,16 +122,23 @@ module SpecGuard
       end
     end
 
-    # A built clause is not proven by an example that does nothing.
-    def not_run(capability, clause)
+    # A built clause is not proven by an example that does nothing. One with no
+    # assertion in its own file may have it in a helper elsewhere, so that warns.
+    def idle(capability, clause)
       reference = Reference.new(capability: capability.name, clause_id: clause.id)
       suite.proofs[reference].filter_map do |example|
-        next unless example.unwritten? || example.skipped?
-
-        code, state = example.unwritten? ? ["proof/unwritten", "has no body"] : ["proof/skipped", "is skipped"]
-        Finding.new(severity: :error, path: example.path, line: example.line, code: code,
-                    message: "“#{Wording.excerpt(example.title)}” #{state}, so it does not prove #{reference}")
+        if example.unwritten? then proof(:error, example, "proof/unwritten", "has no body, so", reference)
+        elsif example.skipped? then proof(:error, example, "proof/skipped", "is skipped, so", reference)
+        elsif example.assertions.zero?
+          proof(:warning, example, "proof/no-assertion", "has no assertion in this file: confirm that", reference)
+        end
       end
+    end
+
+    def proof(severity, example, code, state, reference)
+      ending = severity == :error ? "it does not prove" : "it proves"
+      Finding.new(severity: severity, path: example.path, line: example.line, code: code,
+                  message: "“#{Wording.excerpt(example.title)}” #{state} #{ending} #{reference}")
     end
 
     def tagged_paths = @tagged_paths ||= suite.tags.group_by(&:reference).transform_values { |tags| tags.map(&:path) }

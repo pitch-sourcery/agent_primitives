@@ -24,7 +24,7 @@ There is nothing to tag or configure, and it never loads your app, so it needs n
 gem "spec_guard", group: :development, require: false
 ```
 
-It needs Ruby 3.3 or later, git and `tar`.
+It needs Ruby 3.3 or later, and git.
 
 ## Go as far as you need
 
@@ -39,13 +39,13 @@ Each step works on its own. Stop at the first one that is enough.
 
 ## 1. Cover the whole suite
 
-`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, is now skipped, or lost assertions. It says nothing about new examples, other edits, or an example that moved whole to another file.
+`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, is now skipped, or lost assertions. That includes assertions in a helper method or a `before` block of the same file. It says nothing about new examples, other edits, or an example that moved whole to another file.
 
 `--base main` compares with the point where your branch left `main`. The default is your last commit.
 
 A notice is something for a person to look at, so `diff` exits 0. Add `--strict` to exit 1 instead. To leave an example out, tag it `guard: false`.
 
-**What it cannot see:** `diff` reads the example itself. A change to a `let`, a `before` block, a shared example or a helper is not reported.
+**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a change to the app that makes a spec pass for the wrong reason.
 
 ## 2. Guard the specs you care about
 
@@ -59,6 +59,13 @@ end
 ```
 
 You can also tag by line number, with `spec_guard tag spec/models/order_spec.rb:12`. A tag on a `describe` or `context` guards every example inside it. Without `--all`, `diff` reports only the guarded examples.
+
+`diff` also follows what a guarded example uses in its own file: `let`, `subject`, hooks, helper methods, constants, shared groups, and the loop around it. One change there can reach many examples, so you get one notice for it:
+
+```
+spec/models/order_spec.rb
+  4:3   N  `let(:account)` changed: 12 guarded examples depend on it   [setup/changed]
+```
 
 The tag is ordinary RSpec metadata, so `rspec --tag guard` runs just those examples.
 

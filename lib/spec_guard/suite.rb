@@ -33,6 +33,13 @@ module SpecGuard
       end
     end
 
+    # Whether a file is part of both suites and reads the same.
+    def same?(other, path)
+      include?(path) && file(path).content == other.file(path)&.content
+    end
+
+    def include?(path) = (@known ||= paths.to_set).include?(path)
+
     # nil when the file does not exist.
     def file(relative)
       @files.fetch(relative) do
@@ -51,7 +58,9 @@ module SpecGuard
     end
 
     def paths
-      @paths ||= Dir.glob("**/*_spec.rb", base: File.join(@root, @directory)).map { |name| File.join(@directory, name) }
+      @paths ||= Dir.glob("**/*_spec.rb", base: File.join(@root, @directory))
+                    .map { |name| File.join(@directory, name) }
+                    .select { |path| File.file?(File.join(@root, path)) }
     end
   end
 end

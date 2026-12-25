@@ -1,95 +1,110 @@
 # frozen_string_literal: true
 
-require "digest"
+require_relative "source"
 require_relative "rspec_call"
+require_relative "example"
 
 module SpecGuard
   # One spec file: its examples, and the tags on them.
   #
   # Read with Prism and never run, so the reports need no database and no Rails.
   class SpecFile
-    # `digest` changes when what the example does changes. Comments, blank lines,
-    # indentation and the tags themselves do not count. `body` is the same without
-    # the description. `guard: false` makes an example exempt.
-    Example = Data.define(:path, :line, :name, :references, :guarded, :exempt, :skipped, :unwritten, :assertions,
-                          :digest, :body) do
-      alias_method :guarded?, :guarded
-      alias_method :exempt?, :exempt
-      alias_method :skipped?, :skipped
-      alias_method :unwritten?, :unwritten
-
-      # Guarded on its own account, with no written clause.
-      def standalone? = guarded? && references.empty?
-
-      def title = name || "(no description)"
-    end
-
     # A tag that names a clause. `group` is the method it sits on when that is a
     # group instead of an example.
     Tag = Data.define(:reference, :path, :line, :column, :group) do
       def misplaced? = !group.nil?
     end
 
-    ASSERTION = /\A(?:expect|is_expected|are_expected|assert|refute|should)(?:_|\z)/
-
-    # Collects the calls that define examples and groups. It does not look for
-    # examples inside an example.
+    # Collects the calls that define examples and groups, each with the scopes
+    # around it: groups, loops, conditions and methods, outermost first. It does not look
+    # for examples inside an example.
     class Reader < Prism::Visitor
       def initialize(&block)
         super()
         @found = block
-        @groups = []
+        @scopes = []
       end
 
       def visit_call_node(node)
         call = RspecCall.from(node)
-        return super if call.nil?
+        return node.block.is_a?(Prism::BlockNode) ? within(node) { super } : super if call.nil?
 
-        @found.call(call, @groups.dup)
-        return unless call.group?
+        @found.call(call, @scopes.dup)
+        within(call) { super } if call.group?
+      end
 
-        @groups.push(call)
-        super
-        @groups.pop
+      def visit_if_node(node) = within(node) { super }
+
+      def visit_unless_node(node) = within(node) { super }
+
+      # A method that defines examples: they run once for each call of it.
+      def visit_def_node(node) = within(node) { super }
+
+      private
+
+      def within(scope)
+        @scopes.push(scope)
+        yield
+        @scopes.pop
       end
     end
 
-    # Counts the assertions under a node.
-    class AssertionCounter < Prism::Visitor
-      attr_reader :count
+    # Collects the calls of one method.
+    class Calls < Prism::Visitor
+      attr_reader :found
 
-      def initialize
-        super
-        @count = 0
+      def initialize(name)
+        super()
+        @name = name
+        @found = []
       end
 
       def visit_call_node(node)
-        @count += 1 if ASSERTION.match?(node.name.to_s)
+        @found << node if node.name == @name
         super
       end
     end
 
-    attr_reader :path, :examples, :tags, :findings, :calls
+    attr_reader :path, :examples, :tags, :findings, :calls, :content
 
-    def initialize(path, source)
+    def initialize(path, content)
       @path = path
-      @source = source
-      @parsed = Prism.parse(source)
+      @content = content
+      @source = Source.new(content)
       @examples = []
       @tags = []
       @findings = []
       @calls = []
-      @parsed.value.accept(Reader.new { |call, groups| read(call, groups) })
+      @definitions = {}.compare_by_identity
+      @source.root.accept(Reader.new { |call, scopes| read(call, scopes) })
+      invalid unless valid?
     end
 
-    def valid? = @parsed.errors.empty?
+    def valid? = @source.valid?
 
     private
 
-    def read(call, groups)
+    def read(call, scopes)
       @calls << call
       references = read_tags(call)
-      @examples << example(call, groups, references) if call.example?
+      return unless call.example?
+
+      setup = Setup.new(call.node, [@source.root, *scopes].reverse.map { |scope| definitions(scope) })
+      @examples << Example.new(path: path, source: @source, call: call, groups: scopes.grep(RspecCall),
+                               references: references, setup: setup)
+    end
+
+    def definitions(scope)
+      @definitions[scope] ||=
+        case scope
+        when RspecCall then Definition::Reader.read(@source, scope.block.body)
+        when Prism::ProgramNode then Definition::Reader.read(@source, scope.statements)
+        else [Definition.around(@source, scope, (calls_of(scope.name) if scope.is_a?(Prism::DefNode)))]
+        end
+    end
+
+    def calls_of(name)
+      Calls.new(name).tap { |visitor| @source.root.accept(visitor) }.found
     end
 
     def read_tags(call)
@@ -105,44 +120,9 @@ module SpecGuard
       end
     end
 
-    def example(call, groups, references)
-      setting = [call, *groups.reverse].map(&:guard).find { |guard| !guard.nil? }
-      Example.new(path: path, line: call.line, name: call.description, references: references.uniq,
-                  guarded: references.any? || setting == true, exempt: references.empty? && setting == false,
-                  skipped: [call, *groups].any?(&:skipped?), unwritten: call.unwritten?,
-                  assertions: assertions(call), **digests(call))
-    end
-
-    def assertions(call)
-      return 0 if call.block.nil?
-
-      counter = AssertionCounter.new
-      call.block.accept(counter)
-      counter.count
-    end
-
-    def digests(call)
-      body = code_lines(call).join("\n")
-      { digest: Digest::SHA256.hexdigest([*call.untagged_arguments.map(&:slice), body].join("\n")),
-        body: Digest::SHA256.hexdigest(body) }
-    end
-
-    # The block's code with comments, blank lines and the example's own
-    # indentation removed, so moving it into a `context` changes nothing.
-    def code_lines(call)
-      return [] if call.block.nil?
-
-      location = call.block.location
-      code = without_comments(location.start_offset, location.end_offset)
-      indent = @source.lines[call.line - 1][/\A[ \t]*/]
-      code.lines(chomp: true).map { |line| line.delete_prefix(indent).rstrip }.reject(&:empty?)
-    end
-
-    def without_comments(from, to)
-      kept = @source.byteslice(from...to)
-      comments = @parsed.comments.map(&:location).select { |comment| comment.start_offset.between?(from, to - 1) }
-      comments.reverse_each { |comment| kept.bytesplice(comment.start_offset - from, comment.length, "") }
-      kept
+    def invalid
+      @findings << Finding.new(severity: :error, path: path, line: @source.error_line, code: "spec/invalid",
+                               message: "this file is not valid Ruby, so its examples cannot be read in full")
     end
 
     def malformed(text, position)

@@ -67,6 +67,9 @@ module SpecGuard
     rescue Error, OptionParser::ParseError => e
       @err.puts "error: #{e.message}"
       ERROR
+    rescue SystemCallError => e
+      @err.puts "error: #{e.message.sub(/ @ \S+/, '')}"
+      ERROR
     end
 
     private

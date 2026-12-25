@@ -12,11 +12,15 @@ module SpecGuard
 
     PREFIXES = ["", "f", "x"].freeze
     EXAMPLES = %w[it specify example scenario its].product(PREFIXES).map { |name, prefix| prefix + name }.freeze
-    GROUPS = %w[describe context feature].product(PREFIXES).map { |name, prefix| prefix + name }
-                                         .push("shared_examples", "shared_examples_for", "shared_context").freeze
+    SHARED = %w[shared_examples shared_examples_for shared_context].freeze
+    GROUPS = [*%w[describe context feature].product(PREFIXES).map { |name, prefix| prefix + name }, *SHARED].freeze
     # These define an example only with a block. Without one they are the calls
     # that skip the example around them.
     BLOCK_EXAMPLES = %w[pending skip focus].freeze
+
+    # These stand for every example of a shared group, so losing one counts. Their
+    # options go to the shared group and hold no tags.
+    INCLUSIONS = %w[it_behaves_like it_should_behave_like include_examples].freeze
 
     # One tag in the metadata. `node` is what an edit replaces, and `value` is nil
     # for a bare `:guard`.
@@ -37,13 +41,41 @@ module SpecGuard
       return unless node.receiver.nil? || node.receiver.slice == "RSpec"
 
       name = node.name.to_s
-      if node.block.is_a?(Prism::BlockNode)
-        GROUPS.include?(name) ? :group : (:example if (EXAMPLES + BLOCK_EXAMPLES).include?(name))
-      elsif node.arguments && EXAMPLES.include?(name)
-        :example
-      end
+      block = node.block.is_a?(Prism::BlockNode)
+      return :group if block && GROUPS.include?(name)
+
+      # Without a block these need a name: a bare `example` is something else.
+      named = node.arguments && [*INCLUSIONS, *EXAMPLES].include?(name)
+      :example if named || (block && [*EXAMPLES, *BLOCK_EXAMPLES].include?(name))
     end
     private_class_method :kind_of
+
+    SKIPS = %w[skip pending].freeze
+
+    # An unconditional `skip` or `pending` in a block. One behind an `if` still
+    # lets the example run somewhere.
+    def self.skip_statement?(block)
+      statements = block.is_a?(Prism::BlockNode) ? block.body : nil
+      return false unless statements.is_a?(Prism::StatementsNode)
+
+      statements.body.any? do |item|
+        item.is_a?(Prism::CallNode) && item.receiver.nil? && SKIPS.include?(item.name.to_s)
+      end
+    end
+
+    # Whether a call runs the examples or the setup of a shared group.
+    def self.inclusion?(node) = [*INCLUSIONS, "include_context"].include?(node.name.to_s) && !node.arguments.nil?
+
+    # What a first argument says, or its source when that is only known at run time.
+    def self.text_of(argument)
+      case argument
+      when nil, Prism::KeywordHashNode then nil
+      when Prism::StringNode, Prism::SymbolNode then argument.unescaped
+      when Prism::InterpolatedStringNode
+        argument.parts.map { |part| part.is_a?(Prism::StringNode) ? part.unescaped : part.slice }.join
+      else argument.slice
+      end
+    end
 
     def initialize(node, kind)
       @node = node
@@ -54,6 +86,10 @@ module SpecGuard
 
     def example? = kind == :example
 
+    def shared? = SHARED.include?(name)
+
+    def inclusion? = INCLUSIONS.include?(name)
+
     def name = node.name.to_s
 
     def line = node.location.start_line
@@ -61,16 +97,14 @@ module SpecGuard
     def block = node.block
 
     def description
-      case (first = arguments.first)
-      when nil, Prism::KeywordHashNode then nil
-      when Prism::StringNode then first.unescaped
-      when Prism::InterpolatedStringNode
-        first.parts.map { |part| part.is_a?(Prism::StringNode) ? part.unescaped : part.slice }.join
-      else first.slice
-      end
+      return "#{name.tr('_', ' ')} #{arguments.first.slice}" if inclusion?
+
+      self.class.text_of(arguments.first)&.then { |text| text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace).scrub }
     end
 
     def tags
+      return [] if inclusion?
+
       @tags ||= pairs.filter_map do |pair|
         Tag.new(node: pair, key: key(pair), value: pair.value) if TAGS.include?(key(pair))
       end +
@@ -99,16 +133,17 @@ module SpecGuard
 
     # Skipped by its name, its metadata, a missing block or its body.
     def skipped?
-      name.start_with?("x") || skip?(name) || block.nil? || skip_metadata? || (example? && skip_statement?)
+      return false if inclusion?
+
+      name.start_with?("x") || skip?(name) || block.nil? || skip_metadata? || self.class.skip_statement?(block)
     end
 
     # Named, but with no code to run yet.
-    def unwritten? = example? && (block.nil? || (block.is_a?(Prism::BlockNode) && block.body.nil?))
+    def unwritten? = example? && !inclusion? && (block.nil? || (block.is_a?(Prism::BlockNode) && block.body.nil?))
 
     # The arguments that are part of what the example says, tags left out.
     def untagged_arguments
-      arguments.flat_map { |argument| argument.is_a?(Prism::KeywordHashNode) ? argument.elements : [argument] } -
-        tags.map(&:node)
+      arguments.flat_map { |argument| options.include?(argument) ? argument.elements : [argument] } - tags.map(&:node)
     end
 
     private
@@ -118,9 +153,12 @@ module SpecGuard
     # RSpec reads the first argument as the description, even when it is a symbol.
     def flags = arguments.drop(1).grep(Prism::SymbolNode)
 
-    def pairs
-      arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
-    end
+    # The metadata, with or without its own braces.
+    def options = arguments.select { |argument| argument.is_a?(Prism::KeywordHashNode) || braces?(argument) }
+
+    def braces?(argument) = argument.is_a?(Prism::HashNode) && argument.equal?(arguments.drop(1).last)
+
+    def pairs = options.flat_map(&:elements).grep(Prism::AssocNode)
 
     def key(pair) = pair.key.is_a?(Prism::SymbolNode) ? pair.key.unescaped : nil
 
@@ -134,24 +172,21 @@ module SpecGuard
       end
     end
 
-    def skip?(name) = %w[skip pending].include?(name)
+    def skip?(name) = SKIPS.include?(name)
 
-    # `skip: true` or `skip: "why"`. An expression may still let it run.
+    # `skip: true` or `skip: "why"`, and `if: false`, which leaves it out. An
+    # expression may still let it run.
     def skip_metadata?
-      flags.any? { |flag| skip?(flag.unescaped) } || pairs.any? { |pair| skip?(key(pair)) && fixed?(pair.value) }
+      flags.any? { |flag| skip?(flag.unescaped) } || pairs.any? do |pair|
+        case key(pair)
+        when "skip", "pending", "unless" then fixed?(pair.value)
+        when "if" then pair.value.is_a?(Prism::FalseNode) || pair.value.is_a?(Prism::NilNode)
+        end
+      end
     end
 
     def fixed?(value)
       [Prism::TrueNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode].include?(value.class)
-    end
-
-    # An unconditional `skip` or `pending` in the body. One behind an `if` still
-    # lets the example run somewhere.
-    def skip_statement?
-      statements = block&.body
-      return false unless statements.is_a?(Prism::StatementsNode)
-
-      statements.body.any? { |item| item.is_a?(Prism::CallNode) && item.receiver.nil? && skip?(item.name.to_s) }
     end
   end
 end

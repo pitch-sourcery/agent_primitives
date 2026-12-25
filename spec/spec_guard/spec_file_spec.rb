@@ -70,6 +70,44 @@ RSpec.describe SpecGuard::SpecFile do
     expect(example(source).assertions).to eq(4)
   end
 
+  {
+    "an `expect` with no matcher" => "expect(a)",
+    "code after `next`" => "next\nexpect(a).to be(1)",
+    "code under `if false`" => "if false\nexpect(a).to be(1)\nend",
+    "code in a comment" => "# expect(a).to be(1)\na"
+  }.each do |what, body|
+    it("does not count #{what}") { expect(example("it(\"a\") {\n#{body}\n}").assertions).to eq(0) }
+  end
+
+  {
+    "`if: false`" => 'it("a", if: false) { x }',
+    "`unless: true`" => 'it("a", unless: true) { x }',
+    "`if false` around it" => "if false\nit(\"a\") { x }\nend",
+    "a `before` that skips" => 'describe("b") { before { skip }; it("a") { x } }'
+  }.each do |what, source|
+    it("takes an example with #{what} for skipped") { expect(example(source)).to be_skipped }
+  end
+
+  it "reads metadata in braces" do
+    expect(example('it("a", { guard: true }) { x }')).to be_guarded
+  end
+
+  it "takes `it_behaves_like` for an example, named after its group" do
+    expect(example('it_behaves_like "a payment"'))
+      .to have_attributes(name: 'it behaves like "a payment"', assertions: 1, skipped?: false, unwritten?: false)
+  end
+
+  it "says so when the file is not valid Ruby" do
+    expect(file("it(\"a\") {\n  expect(a.to be(1)\n}").findings).to match([have_attributes(code: "spec/invalid")])
+  end
+
+  it "reads any encoding" do
+    source = "# encoding: iso-8859-1\nit(\"caf\xE9\", guard: true) { expect(1).to eq(1) }"
+
+    expect(example(source).name).to eq("café")
+    expect(example("\uFEFFit(\"a\", guard: true) { x }")).to be_guarded
+  end
+
   it "does not take a conditional skip for a skipped example" do
     expect(example("it(\"a\", guard: true) { skip if ENV[\"CI\"]; expect(1).to eq(1) }")).not_to be_skipped
   end

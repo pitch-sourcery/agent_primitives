@@ -61,6 +61,22 @@ RSpec.describe SpecGuard::Check do
     end
   end
 
+  it "warns when the example has no assertion in its file" do
+    proven_tree
+    write "spec/system/comment_threads_spec.rb", 'it("a", guard: "comment_threads#I1") { replies_shown }'
+
+    expect(check).to be_ok
+    expect(codes).to eq(["proof/no-assertion"])
+  end
+
+  it "fails on a spec file that is not valid Ruby" do
+    proven_tree
+    write "spec/system/comment_threads_spec.rb",
+          "it(\"a\", guard: \"comment_threads#I1\") { expect(1).to eq(1) }\nend\n"
+
+    expect(codes).to eq(["spec/invalid"])
+  end
+
   it "accepts an example that an expression may skip" do
     proven_tree
     write "spec/system/comment_threads_spec.rb",

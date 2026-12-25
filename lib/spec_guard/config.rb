@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "pathname"
 require "yaml"
 
 module SpecGuard
@@ -13,9 +14,11 @@ module SpecGuard
 
     def self.load(root)
       path = File.join(root, FILE)
-      return new unless File.exist?(path)
+      File.exist?(path) ? parse(File.read(path, encoding: "UTF-8")) : new
+    end
 
-      settings = YAML.safe_load_file(path, symbolize_names: true) || {}
+    def self.parse(text)
+      settings = YAML.safe_load(text, symbolize_names: true) || {}
       raise Error, "#{FILE} must be a mapping" unless settings.is_a?(Hash)
 
       unknown = settings.keys - DEFAULTS.keys
@@ -38,6 +41,11 @@ module SpecGuard
 
     private
 
-    def folder(path) = path.to_s.delete_suffix("/")
+    def folder(path)
+      clean = Pathname.new(path.to_s).cleanpath
+      return clean.to_s unless path.to_s.empty? || clean.absolute? || [".", ".."].include?(clean.each_filename.first)
+
+      raise Error, "#{FILE}: #{path.inspect} is not a folder inside the project"
+    end
   end
 end

@@ -9,7 +9,9 @@ description: >-
 
 | Change | Home |
 |---|---|
-| Reading spec files | `lib/spec_guard/rspec_call.rb`, `spec_file.rb`, `suite.rb` |
+| Reading spec files | `lib/spec_guard/rspec_call.rb`, `spec_file.rb`, `suite.rb`, `example.rb`, `assertion_counter.rb` |
+| What an example uses in its file | `lib/spec_guard/definition.rb`, `setup.rb`, `diff/setups.rb` |
+| When two pieces of code count as equal | `lib/spec_guard/source.rb` |
 | Reading capability docs | `lib/spec_guard/capability.rb` |
 | Writing docs and tags | `capability_editor.rb`, `capability_document.rb`, `evaluations.rb`, `example_tagger.rb`, `example_planner.rb` |
 | What `check`, `diff` and `proofs` report | The file of that name |

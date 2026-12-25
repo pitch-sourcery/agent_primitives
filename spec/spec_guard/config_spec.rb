@@ -28,10 +28,15 @@ RSpec.describe SpecGuard::Config do
     "require_plan: maybe\n" => /require_plan must be true or false/,
     "- docs\n" => /must be a mapping/,
     "docs: [\n" => /not valid YAML/
-  }.each do |yaml, message|
+  }.merge(["specs:", "specs: ../spec", "docs: /docs", "specs: ."].to_h { |yaml| [yaml, /is not a folder inside/] })
+    .each do |yaml, message|
     it "refuses #{yaml.inspect}" do
       expect { config(yaml) }.to raise_error(SpecGuard::Error, message)
     end
+  end
+
+  it "accepts a hidden folder, and tidies the path" do
+    expect(config("docs: ./.docs/promises/").docs).to eq(".docs/promises")
   end
 
   it "reads the docs, the headings and the tags of a tree with other names" do

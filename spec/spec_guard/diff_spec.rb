@@ -745,6 +745,86 @@ RSpec.describe SpecGuard::Diff do
     end
   end
 
+  describe "how the earlier revision is read" do
+    let(:body) { "RSpec.describe(1) { it(\"ships\", guard: true) { expect(1).to eq(1) } }\n" }
+
+    before do
+      init_repository
+      write "spec/order_spec.rb", body
+    end
+
+    it "includes folders that git leaves out of an archive" do
+      write ".gitattributes", "/spec export-ignore\n"
+      commit
+      write "spec/order_spec.rb", ""
+
+      expect(codes).to eq(["proof/removed"])
+    end
+
+    it "reads file names of any kind" do
+      paths = ["spec/a b_spec.rb", "spec/é_spec.rb", "spec/-x_spec.rb", "spec/n\nl_spec.rb"]
+      paths.each { |path| write path, body }
+      commit
+      paths.each { |path| write path, "" }
+
+      expect(codes).to eq(["proof/removed"] * 4)
+    end
+
+    it "looks where the specs were, when the settings moved them out of sight" do
+      commit
+      write ".spec_guard.yml", "specs: other\n"
+
+      expect(message_for("proof/removed")).to include("is no longer watched: `specs:` is now other")
+    end
+
+    it "refuses a folder that is a symbolic link" do
+      FileUtils.mv(File.join(app, "spec"), File.join(app, "real"))
+      File.symlink("real", File.join(app, "spec"))
+      commit
+
+      expect(spec_guard("diff")).to match([2, "", /spec is a symbolic link/])
+    end
+
+    it "warns that a file it compared is not valid Ruby" do
+      commit
+      write "spec/order_spec.rb", body.sub("eq(1)", "eq(1")
+
+      expect(codes).to include("spec/invalid")
+    end
+  end
+
+  describe "examples that look alike" do
+    def compared(before, after)
+      init_repository
+      write "spec/order_spec.rb", "RSpec.describe(1) do\n#{before}\nend\n"
+      commit
+      write "spec/order_spec.rb", "RSpec.describe(1) do\n#{after}\nend\n"
+      codes
+    end
+
+    let(:twin) { 'it("a", guard: true) { expect(1).to eq(1) }' }
+
+    it "notices one of two equal examples that is gone" do
+      expect(compared("#{twin}\n#{twin}", twin)).to eq(["proof/removed"])
+    end
+
+    it "lets one example stand for only one that moved away" do
+      init_repository
+      write "spec/a_spec.rb", "#{twin}\n#{twin}\n"
+      commit
+      write "spec/a_spec.rb", ""
+      write "spec/b_spec.rb", twin
+
+      expect(codes).to eq(["proof/removed"])
+    end
+
+    it "tells two of the same name apart by their groups" do
+      groups = %w[p q].map { |name| "context(\"#{name}\") { let(:x) { :#{name} }\n#{twin.sub('1)', 'x)')} }" }
+
+      expect(compared(groups.join("\n"), groups.reverse.join("\n"))).to be_empty
+    end
+  end
+
   describe "the whole suite, with `all`" do
     let(:path) { "spec/models/order_spec.rb" }
     let(:body) do
