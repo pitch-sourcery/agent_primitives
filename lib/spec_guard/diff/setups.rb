@@ -9,6 +9,10 @@ module SpecGuard
       Change = Data.define(:label, :was, :now, :path) do
         def lost = was.sum(&:assertions) - now.sum(&:assertions)
 
+        def lost_cases = was.sum { |definition| definition.cases.to_i } - now.sum { |definition| definition.cases.to_i }
+
+        def skips? = now.any?(&:skips?) && was.none?(&:skips?)
+
         # The same for every example that the change reaches.
         def key = [path, label, was.map(&:line), now.map(&:line)]
       end
@@ -18,8 +22,8 @@ module SpecGuard
         @pairs = pairs.uniq.reject { |old, new| new.nil? || old.unwritten? || new.unwritten? }
       end
 
-      # A changed setup counts for a guarded example. For the rest, only a loss of
-      # assertions does.
+      # A changed setup counts for a guarded example. For the rest, only a loss does:
+      # of assertions, of cases in a loop, or of a run that was certain.
       def findings
         reached = Hash.new { |all, key| all[key] = [] }
         @pairs.each do |old, new|
@@ -31,11 +35,9 @@ module SpecGuard
       private
 
       def changes(old, new)
-        gone = beyond(old.setup, new.setup)
-        added = beyond(new.setup, old.setup)
-        found = (gone + added).map(&:label).uniq.map do |label|
-          was, now = [gone, added].map { |list| list.select { |definition| definition.label == label } }
-          Change.new(label: label, was: was, now: now, path: new.path)
+        was, now = [old, new].map { |example| example.setup.group_by(&:label) }
+        found = (was.keys | now.keys).filter_map do |label|
+          difference(label, was.fetch(label, []), now.fetch(label, []), path: (now.key?(label) ? new : old).path)
         end
         certain = found.select { |change| certain?(change) }
         # With the same code and no other cause, a definition that came or went
@@ -46,20 +48,38 @@ module SpecGuard
       # A `let` that came or went is mostly the result of another change, unless it
       # applies whatever the example says, or took assertions with it.
       def certain?(change)
-        (change.was.any? && change.now.any?) || (change.was + change.now).any?(&:applies_to_all?) ||
+        (change.was.any? && change.now.any?) || (change.was + change.now).any?(&:always?) ||
           change.lost.positive?
+      end
+
+      # When only the order changed, that is a change to all of them.
+      def difference(label, was, now, path:)
+        return if was.map(&:text) == now.map(&:text)
+
+        gone = beyond(was, now)
+        added = beyond(now, was)
+        if gone.empty? && added.empty?
+          gone = was
+          added = now
+        end
+        Change.new(label: label, was: gone, now: added, path: path)
       end
 
       # The definitions in `list` that have no equal in `others`.
       def beyond(list, others)
-        rest = others.map { |definition| [definition.label, definition.text] }
+        rest = others.map(&:text)
         list.reject do |definition|
-          index = rest.index([definition.label, definition.text])
+          index = rest.index(definition.text)
           rest.delete_at(index) if index
         end
       end
 
-      def weaker?(change, old, new) = change.lost.positive? && old.assertions > new.assertions
+      def weaker?(change, old, new)
+        return true if change.lost.positive? && old.assertions > new.assertions
+
+        # An example that is skipped now is reported itself.
+        !new.skipped? && (change.skips? || (change.lost_cases.positive? && old.cases > new.cases))
+      end
 
       def finding(found, weaker)
         change = found.first.first
@@ -74,10 +94,17 @@ module SpecGuard
       end
 
       def verb(change, weaker)
-        return "lost #{Wording.count(change.lost, 'assertion')}" if weaker
+        return loss(change) if weaker
         return "is new" if change.was.empty?
 
         change.now.empty? ? "is gone" : "changed"
+      end
+
+      def loss(change)
+        return "lost #{Wording.count(change.lost, 'assertion')}" if change.lost.positive?
+        return "lost #{Wording.count(change.lost_cases, 'case')}" if change.lost_cases.positive?
+
+        "can now skip"
       end
 
       def reach(guarded, all, weaker)

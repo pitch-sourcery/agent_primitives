@@ -632,21 +632,41 @@ RSpec.describe SpecGuard::Diff do
       expect(codes).to eq(["doc/unreadable"])
     end
 
-    it "notices history entries reordered, and one of two identical entries deleted" do
-      committed_baseline
-      rewrite_capability(
-        intent: <<~YAML,
-          - id: I1
-            clause: A reader can reply to any comment.
-            evaluations:
-              - spec/system/comment_threads_spec.rb
-        YAML
-        history: ["2026-09-01 — amended: later work.",
-                  "2026-08-07 — built: docs/plans/2026-08-05-comment-threads.md."]
-      )
+    describe "with two history entries" do
+      let(:entries) do
+        ["2026-08-07 — built: docs/plans/2026-08-05-comment-threads.md.", "2026-09-01 — amended: later."]
+      end
+      let(:intent) do
+        "- id: I1\n  clause: A reader can reply to any comment.\n  " \
+          "evaluations:\n    - spec/system/comment_threads_spec.rb\n"
+      end
 
-      expect(codes).to eq(["history/rewritten"]),
-                       "append-only means the old entries stay at the front, in order"
+      before do
+        committed_baseline
+        rewrite_capability(intent: intent, history: entries)
+        commit
+      end
+
+      it "notices them reordered" do
+        rewrite_capability(intent: intent, history: entries.reverse)
+
+        expect(codes).to eq(["history/rewritten"])
+      end
+
+      it "notices one of two identical entries deleted" do
+        rewrite_capability(intent: intent, history: [*entries, entries.last])
+        commit
+        rewrite_capability(intent: intent, history: entries)
+
+        expect(codes).to eq(["history/rewritten"])
+      end
+
+      # What a merge leaves when both branches added an entry.
+      it "accepts a new entry between them" do
+        rewrite_capability(intent: intent, history: [entries.first, "2026-09-02 — A note.", entries.last])
+
+        expect(codes).to be_empty
+      end
     end
 
     it "notices an edit to an existing history entry" do

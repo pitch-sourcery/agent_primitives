@@ -81,8 +81,7 @@ module SpecGuard
         raise Error, "#{path} was not changed: add the example by hand"
       end
 
-      FileUtils.mkdir_p(File.dirname(@project.path(path)))
-      File.write(@project.path(path), source)
+      @project.write(path, source)
     end
   end
 end

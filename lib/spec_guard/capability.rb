@@ -25,6 +25,7 @@ module SpecGuard
     CLAUSE_ID = /\A#{Reference::CLAUSE_ID}\z/
     HISTORY_HEADING = /^##\s+(?:History|Provenance)\s*$/
     HEADING = /^##\s/
+    DATE = /\A\d{4}-\d{2}-\d{2}\z/
     ENTRY = /^\s*[-*]\s+(?<text>.+)$/
 
     # A promise. It is active until another clause supersedes it or it is retired.
@@ -82,6 +83,12 @@ module SpecGuard
       match = FRONTMATTER.match(source)
       return malformed("no YAML frontmatter") if match.nil?
 
+      repeated = repeated_key(YAML.parse(match[:yaml]))
+      if repeated
+        return malformed("`#{repeated.value}:` is there twice in one place: did a merge keep both sides?",
+                         repeated.start_line + 2)
+      end
+
       data = YAML.safe_load(match[:yaml], permitted_classes: [Date])
       return malformed("frontmatter must be a mapping with an `intent:` list") unless data.is_a?(Hash)
 
@@ -89,6 +96,18 @@ module SpecGuard
       read_clauses(data["intent"])
     rescue Psych::Exception => e
       malformed("frontmatter is not valid YAML (#{e.message})")
+    end
+
+    # YAML keeps the last of two equal keys, so the other would go unnoticed. This
+    # is what is left when a merge keeps both sides of a new clause.
+    def repeated_key(node)
+      mappings = node ? node.grep(Psych::Nodes::Mapping) : []
+      mappings.each do |mapping|
+        keys = mapping.children.each_slice(2).map(&:first).grep(Psych::Nodes::Scalar)
+        repeated = (keys - keys.uniq(&:value)).first
+        return repeated if repeated
+      end
+      nil
     end
 
     def read_status(data)
@@ -117,6 +136,9 @@ module SpecGuard
       return malformed("clause id #{entry['id'].inspect} must look like I1, I2, …", line) unless CLAUSE_ID.match?(id)
       return malformed("clause #{id} has no `clause:` sentence", line) if entry["clause"].to_s.strip.empty?
 
+      retired = entry["retired_on"]
+      return malformed("`retired_on:` of #{id} must be a date", line) unless retired.nil? || DATE.match?(retired.to_s)
+
       @clauses << clause_from(entry, id, line)
     end
 
@@ -138,9 +160,9 @@ module SpecGuard
     def find_dangling_supersessions
       ids = clauses.map(&:id)
       clauses.each do |clause|
-        (clause.superseded_by - ids).each do |missing|
+        (clause.superseded_by - ids + (clause.superseded_by & [clause.id])).each do |missing|
           error("clause/dangling-supersession",
-                "#{clause.id} is superseded by #{missing}, which this doc does not define", clause.line)
+                "#{clause.id} is superseded by #{missing}, which is not another clause of this doc", clause.line)
         end
       end
     end

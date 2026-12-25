@@ -3,6 +3,7 @@
 require_relative "source"
 require_relative "rspec_call"
 require_relative "example"
+require_relative "example_reader"
 
 module SpecGuard
   # One spec file: its examples, and the tags on them.
@@ -15,52 +16,23 @@ module SpecGuard
       def misplaced? = !group.nil?
     end
 
-    # Collects the calls that define examples and groups, each with the scopes
-    # around it: groups, loops, conditions and methods, outermost first. It does not look
-    # for examples inside an example.
-    class Reader < Prism::Visitor
-      def initialize(&block)
-        super()
-        @found = block
-        @scopes = []
+    # Collects every call, and the names of the methods that define examples.
+    class Index < Prism::Visitor
+      attr_reader :calls, :macros
+
+      def initialize
+        super
+        @calls = []
+        @macros = []
       end
 
       def visit_call_node(node)
-        call = RspecCall.from(node)
-        return node.block.is_a?(Prism::BlockNode) ? within(node) { super } : super if call.nil?
-
-        @found.call(call, @scopes.dup)
-        within(call) { super } if call.group?
+        @calls << node
+        super
       end
 
-      def visit_if_node(node) = within(node) { super }
-
-      def visit_unless_node(node) = within(node) { super }
-
-      # A method that defines examples: they run once for each call of it.
-      def visit_def_node(node) = within(node) { super }
-
-      private
-
-      def within(scope)
-        @scopes.push(scope)
-        yield
-        @scopes.pop
-      end
-    end
-
-    # Collects the calls of one method.
-    class Calls < Prism::Visitor
-      attr_reader :found
-
-      def initialize(name)
-        super()
-        @name = name
-        @found = []
-      end
-
-      def visit_call_node(node)
-        @found << node if node.name == @name
+      def visit_def_node(node)
+        @macros << node.name.to_s if RspecCall.in?(node)
         super
       end
     end
@@ -76,11 +48,19 @@ module SpecGuard
       @findings = []
       @calls = []
       @definitions = {}.compare_by_identity
-      @source.root.accept(Reader.new { |call, scopes| read(call, scopes) })
+      @index = Index.new.tap { |index| @source.root.accept(index) }
+      @surroundings = Surroundings.new(@source, @index.calls)
+      @source.root.accept(ExampleReader.new(@surroundings) { |call, scopes| read(call, scopes) })
       invalid unless valid?
     end
 
     def valid? = @source.valid?
+
+    # Whether something in the file runs the shared group with this name.
+    def includes?(group)
+      examples.any? { |example| example.includes?(group) } ||
+        @index.calls.any? { |node| RspecCall.from(node).nil? && Inclusion.of?(node, group) }
+    end
 
     private
 
@@ -97,15 +77,13 @@ module SpecGuard
     def definitions(scope)
       @definitions[scope] ||=
         case scope
-        when RspecCall then Definition::Reader.read(@source, scope.block.body)
-        when Prism::ProgramNode then Definition::Reader.read(@source, scope.statements)
-        else [Definition.around(@source, scope, (calls_of(scope.name) if scope.is_a?(Prism::DefNode)))]
+        when Definition then [scope]
+        when RspecCall then directly_in(scope.block.body) + @surroundings.group(scope)
+        else directly_in(scope.statements)
         end
     end
 
-    def calls_of(name)
-      Calls.new(name).tap { |visitor| @source.root.accept(visitor) }.found
-    end
+    def directly_in(node) = DefinitionReader.read(@source, node, macros: @index.macros)
 
     def read_tags(call)
       call.clause_values.filter_map do |text, tag|

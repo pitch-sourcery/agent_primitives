@@ -59,13 +59,43 @@ RSpec.describe SpecGuard::Check do
     "is in a loop over nothing" =>
       ['[].each { it("a", guard: "comment_threads#I1") { expect(1).to eq(1) } }', "proof/skipped"],
     "is in a shared group that nothing includes" =>
-      ['shared_examples("b") { it("a", guard: "comment_threads#I1") { expect(1).to eq(1) } }', "proof/unused"]
+      ['shared_examples("b") { it("a", guard: "comment_threads#I1") { expect(1).to eq(1) } }', "proof/unused"],
+    "is in a shared group that only a comment includes" =>
+      ["# include_examples 'b'\nshared_examples('b') { it('a', guard: 'comment_threads#I1') { expect(1).to eq(1) } }",
+       "proof/unused"],
+    "is in a shared group that only a skipped group includes" =>
+      ["shared_examples('b') { it('a', guard: 'comment_threads#I1') { expect(1).to eq(1) } }\n" \
+       "xcontext('c') { include_examples 'b' }", "proof/unused"],
+    "uses a `let` that skips" =>
+      ['let(:user) { skip "later" }; it("a", guard: "comment_threads#I1") { expect(user).to be }', "proof/skipped"]
   }.each do |state, (example, code)|
     it "fails a built clause whose example #{state}" do
       proven_tree
       write "spec/system/comment_threads_spec.rb", "RSpec.describe(1) do\n  #{example}\nend\n"
 
       expect(codes).to eq([code])
+    end
+  end
+
+  {
+    "next to one that skips" => '%s; it("b") { skip "later" }',
+    "next to a planned one" => 'pending "to do"; %s; it "to do as well"',
+    "next to a `let` that skips and that it does not use" => "let(:user) { skip }; %s",
+    "in a loop with one that skips" => "[1].each_with_index { %s; context(1) { it(2) { skip } } }",
+    "under a `skip` hook for other examples" => "before(:each, :slow) { skip }; %s",
+    "that uses a `let` with the name `pending`" => "let(:pending) { 1 }; before { pending }; %s",
+    "in the `else` of `if false`" => "if false then 1 else %s end",
+    "under a hook that skips on a condition" => 'before { skip if ENV["CI"] }; %s',
+    "in a shared group with a name made in a loop" =>
+      "shared_examples('s 1') { %s }; [1].each { |n| include_examples \"s \#{n}\" }",
+    "in a shared group that a project's own method includes" => 'shared_examples("s") { %s }; it_acts_like "s"'
+  }.each do |place, body|
+    it "accepts an example #{place}" do
+      proven_tree
+      write "spec/system/comment_threads_spec.rb",
+            "RSpec.describe(1) { #{body.sub('%s', 'it("a", guard: "comment_threads#I1") { expect(1).to eq(1) }')} }"
+
+      expect(codes).to be_empty
     end
   end
 

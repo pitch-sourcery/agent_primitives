@@ -74,7 +74,7 @@ RSpec.describe SpecGuard::Diff::Setups do
     "a new hook" => ["  let(:unused)", "  after { sign_out }\n  let(:unused)", "`after` is new"],
     "a hook that is gone" => ["  before { sign_in(account) }\n", "", "`before` is gone"],
     "a helper method" => ["be_refused", "be_late", "the method `refuse` changed"],
-    "the cases of a loop" => ["%w[card cash]", "%w[card]", "the `each` around it changed"]
+    "other cases in a loop" => ["%w[card cash]", "%w[card check]", "the `each` around it changed"]
   }.each do |what, (from, to, message)|
     it "reports #{what}" do
       message = message.sub("let!", "let")
@@ -112,6 +112,11 @@ RSpec.describe SpecGuard::Diff::Setups do
       .to eq([["setup/weakened", "the method `refuse` lost 1 assertion: 1 example depends on it"]])
   end
 
+  it "reports a case that a loop lost, for the whole suite too" do
+    expect(replaced("%w[card cash]", "%w[card]", all: true))
+      .to eq([["setup/weakened", "the `each` around it lost 1 case: 1 example depends on it"]])
+  end
+
   it "takes assertions that moved into a helper for a change, not a loss" do
     codes = changed do |text|
       text.sub("{ expect(pay(kind)).to be(true) }", "{ pays(kind) }")
@@ -144,6 +149,6 @@ RSpec.describe SpecGuard::Diff::Setups do
     write "spec/order_spec.rb", body.sub("build(:user)", "nil").sub("  refuses :cash\n", "")
     expect(SpecGuard::Diff.new(project).call.findings.map(&:message))
       .to eq(["the shared group “signed in” changed: 1 guarded example depends on it",
-              "the calls of `refuses` changed: 1 guarded example depends on it"])
+              "the use of `refuses` lost 1 case: 1 example depends on it"])
   end
 end

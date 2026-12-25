@@ -10,8 +10,7 @@ module SpecGuard
   class Finding # :nodoc:
     LETTERS = { error: "E", warning: "W", notice: "N" }.freeze
 
-    # A line under the message. The text report clips labelled details; JSON
-    # carries them whole.
+    # A line under the message.
     Detail = Data.define(:text, :label) do
       def initialize(text:, label: nil) = super
     end

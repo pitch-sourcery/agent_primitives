@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "reach"
 
 module SpecGuard
   # Counts the assertions under a node. `expect(x)` counts only with its `.to`, and
@@ -11,15 +12,6 @@ module SpecGuard
     NAMED = /\A(?:assert|refute|should)(?:_|\z)|\Aexpect_/
 
     def self.count(node) = node.nil? ? 0 : new.tap { |counter| node.accept(counter) }.count
-
-    # `if false` and `unless true`, whose code never runs.
-    def self.never?(node)
-      case node.predicate
-      when Prism::FalseNode, Prism::NilNode then node.is_a?(Prism::IfNode)
-      when Prism::TrueNode then node.is_a?(Prism::UnlessNode)
-      else false
-      end
-    end
 
     attr_reader :count
 
@@ -33,14 +25,14 @@ module SpecGuard
       super
     end
 
-    def visit_if_node(node) = self.class.never?(node) ? visit_else(node) : super
+    def visit_if_node(node) = Reach.taken(node) == false ? visit_else(node) : super
 
-    def visit_unless_node(node) = self.class.never?(node) ? visit_else(node) : super
+    def visit_unless_node(node) = Reach.taken(node) == false ? visit_else(node) : super
 
     def visit_statements_node(node)
       node.body.each do |statement|
         statement.accept(self)
-        break if [Prism::NextNode, Prism::ReturnNode, Prism::BreakNode].include?(statement.class)
+        break if Reach.jump?(statement)
       end
     end
 

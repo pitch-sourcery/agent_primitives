@@ -11,6 +11,9 @@ module SpecGuard
       new("---\nstatus: #{status}\nintent:\n---\n# #{title}\n\n## History\n")
     end
 
+    # YAML ends a line at each of these, and Ruby does not.
+    ODD_LINE_BREAK = /\r(?!\n)|[\u0085\u2028\u2029]/
+
     # The ids and keys that were edited. The rest must read as it did.
     attr_reader :touched
 
@@ -77,10 +80,14 @@ module SpecGuard
     # Line numbers in the parsed YAML start at 0, below the opening `---`.
     def frontmatter
       yaml = Capability::FRONTMATTER.match(@source)[:yaml]
+      raise Error, "cannot edit frontmatter with an unusual line break in it" if ODD_LINE_BREAK.match?(yaml)
+
       root = YAML.parse(yaml).root
       raise Error, "cannot edit frontmatter in `{ … }` form" if [root, *clause_nodes(root)].any? { |node| flow?(node) }
 
       root
+    rescue Psych::Exception => e
+      raise Error, "cannot edit this frontmatter, so make the edit by hand (#{e.message})"
     end
 
     def clauses = clause_nodes(frontmatter)
@@ -109,9 +116,15 @@ module SpecGuard
     def replace(name, current, value, lines)
       return write_list(current, value) if lines.size > 1 && list?(current)
 
-      # The first key of a clause shares its line with the `- ` of the list.
-      lines[0] = opening(name) + lines[0].lstrip if lines.any?
+      margin = opening(name)
       splice(name.start_line, last_line(current, name) - name.start_line + 1, lines)
+      return if margin.strip.empty?
+
+      # The first key of a clause shares its line with the `- ` of the list, which
+      # goes to what takes its place.
+      rows = @source.lines
+      rows[name.start_line + 1][0, margin.size] = margin
+      @source = rows.join
     end
 
     def list?(node) = node.is_a?(Psych::Nodes::Sequence) && block?(node) && node.children.all?(Psych::Nodes::Scalar)
@@ -138,8 +151,10 @@ module SpecGuard
 
     # Psych escapes emoji, which YAML does not ask for.
     def scalar(text)
-      YAML.dump(text, line_width: -1).delete_prefix("--- ").chomp
-          .gsub(/\\\\|\\U(\h{8})/) { |match| Regexp.last_match[1] ? [Regexp.last_match[1].hex].pack("U") : match }
+      yaml = YAML.dump(text, line_width: -1).delete_prefix("--- ").chomp
+      return yaml unless yaml.start_with?('"')
+
+      yaml.gsub(/\\\\|\\U(\h{8})/) { |match| Regexp.last_match[1] ? [Regexp.last_match[1].hex].pack("U") : match }
     end
 
     # The last line a node takes up. Psych ends a block node on the line after it.

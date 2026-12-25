@@ -111,7 +111,7 @@ module SpecGuard
     def save(path, source)
       raise Error, "#{path} was not changed: tag it by hand" unless SpecFile.new(path, source).valid?
 
-      File.write(@project.path(path), source)
+      @project.write(path, source)
     end
 
     def key = @project.config.tag

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "definition"
+require_relative "definition_reader"
 
 module SpecGuard
   # The definitions one example depends on, in its own file. Names are looked up
@@ -18,16 +18,29 @@ module SpecGuard
       @definitions ||= begin
         @found = {}.compare_by_identity
         @scopes.each_with_index do |scope, depth|
-          scope.select(&:applies_to_all?).each { |definition| follow(definition, depth) }
+          scope.select(&:always?).each { |definition| follow(definition, depth) }
         end
-        Definition::Names.in([@node]).each { |name| look_up(name, 0) }
+        Names.in([@node]).uniq.each { |name| look_up(name, 0) }
         @found.keys
       end
     end
 
-    def skips? = @scopes.any? { |scope| scope.any?(&:skips?) }
+    # Whether the file gives the name a meaning of its own.
+    def defines?(name) = definitions.any? { |definition| definition.names.include?(name) }
+
+    # How often the lists around the example run it, as far as the file tells.
+    def cases
+      definitions.select(&:always?).filter_map { |definition| cases_of(definition) }.inject(1, :*)
+    end
 
     private
+
+    # A list can be written out in the loop or kept in a constant.
+    def cases_of(definition)
+      return definition.cases if definition.cases
+
+      definitions.find { |other| other.cases && other.names.intersect?(definition.uses) }&.cases
+    end
 
     def follow(definition, depth)
       return if @found.key?(definition)

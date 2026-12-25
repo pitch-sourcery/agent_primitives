@@ -9,19 +9,18 @@ require "tmpdir"
 module SpecGuard
   # The git commands the reports need, run without a shell.
   class Git
+    # Where to look for the branch that work is merged into.
+    MAINLINES = %w[origin/HEAD origin/main origin/master main master].freeze
+
+    # Git sets these for a hook. They would win over the folder given with `-C`.
+    ENVIRONMENT = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX].to_h { |name| [name, nil] }.freeze
+
     def initialize(root)
       @root = root
     end
 
-    # Where to look for the branch that work is merged into. HEAD comes last, so
-    # that without one only uncommitted work counts as new.
-    MAINLINES = %w[origin/HEAD origin/main origin/master main master HEAD].freeze
-
-    # The file as it stood where this work left the main branch, or nil.
-    def mainline_file(path)
-      ref = MAINLINES.find { |name| run("rev-parse", "--verify", "--quiet", "#{name}^{commit}") }
-      ref && file(base(ref), path)
-    end
+    # The main branch, or nil when none is known.
+    def mainline = MAINLINES.find { |name| run("rev-parse", "--verify", "--quiet", "#{name}^{commit}") }
 
     # A file as it stood at `commit`, or nil.
     def file(commit, path) = run("show", "#{commit}:./#{path}")
@@ -50,6 +49,7 @@ module SpecGuard
         listing = run!("ls-tree", "-r", "-z", commit, "--", *paths).split("\0")
         blobs = listing.filter_map { |entry| entry.match(/\A(?<mode>1[02]0)\d+ blob (?<id>\h+)\t(?<path>.+)\z/m) }
         write(commit, blobs, directory) if blobs.any?
+        refuse_submodules(listing, paths)
         yield directory
       end
     end
@@ -65,14 +65,21 @@ module SpecGuard
 
     # Output, or nil when git fails.
     def run(*)
-      output, _error, status = Open3.capture3("git", "-C", @root, *)
+      output, _error, status = Open3.capture3(ENVIRONMENT, "git", "-C", @root, *)
       output.force_encoding(Encoding::UTF_8) if status.success?
     end
 
     def run!(command, *) = run(command, *) || raise(Error, "git #{command} failed in #{@root}")
 
+    # The files of a submodule are in another repository.
+    def refuse_submodules(listing, paths)
+      folder = listing.grep(/\A160000 /).map { |entry| entry.split("\t", 2).last }
+                      .find { |module_path| paths.any? { |path| "#{path}/".start_with?("#{module_path}/") } }
+      raise Error, "#{folder} is a git submodule: run spec_guard inside it" if folder
+    end
+
     def write(commit, blobs, directory)
-      output, status = Open3.capture2("git", "-C", @root, "cat-file", "--batch",
+      output, status = Open3.capture2(ENVIRONMENT, "git", "-C", @root, "cat-file", "--batch",
                                       stdin_data: blobs.map { |blob| "#{blob[:id]}\n" }.join, binmode: true)
       raise Error, "git cat-file failed in #{@root}" unless status.success?
 

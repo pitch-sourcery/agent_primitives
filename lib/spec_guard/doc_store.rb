@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require_relative "capability_document"
 
 module SpecGuard
@@ -21,9 +20,7 @@ module SpecGuard
 
     def save(name, document)
       verify(name, document)
-      file = @project.path(path(name))
-      FileUtils.mkdir_p(File.dirname(file))
-      File.write(file, document.to_s)
+      @project.write(path(name), document.to_s)
     end
 
     def verify(name, document)
@@ -32,7 +29,9 @@ module SpecGuard
       raise Error, "#{path(name)} was not changed, so make this edit by hand: #{fault}" if fault
 
       file = @project.path(path(name))
-      raise Error, "#{path(name)} is read-only" if File.exist?(file) && !File.writable?(file)
+      return unless File.exist?(file)
+      raise Error, "#{path(name)} is there already, and is not a capability doc" if @project.capability(name).nil?
+      raise Error, "#{path(name)} is read-only" unless File.writable?(file)
     end
 
     private

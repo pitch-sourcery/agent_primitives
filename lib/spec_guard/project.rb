@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "pathname"
+
 module SpecGuard
   # An app's capability docs and spec suite, read from one directory.
   class Project
@@ -11,10 +14,42 @@ module SpecGuard
       [config.docs, config.specs].each { |folder| ensure_real!(folder) }
     end
 
-    # The same project as it stood in another directory, such as a past revision.
-    def at(directory) = self.class.new(directory, config: config)
-
     def path(relative) = File.join(root, relative)
+
+    # The project around this folder, when this one shows no sign of being one.
+    def outer
+      signs = [Config::FILE, config.specs]
+      home = Pathname.new(root).ascend.find { |folder| signs.any? { |sign| folder.join(sign).exist? } }
+      home unless home&.to_s == root
+    end
+
+    # Writes a file whole or not at all, so that an interrupted command, or one
+    # that reads at the same time, never sees half of it.
+    def write(relative, text)
+      file = path(relative)
+      FileUtils.mkdir_p(File.dirname(file))
+      existing = File.exist?(file)
+      raise Error, "#{relative} is read-only" if existing && !File.writable?(file)
+
+      file = File.realpath(file) if existing
+      draft = "#{file}.#{Process.pid}.tmp"
+      File.binwrite(draft, text)
+      File.chmod(File.stat(file).mode, draft) if existing
+      File.rename(draft, file)
+    ensure
+      FileUtils.rm_f(draft) if draft
+    end
+
+    # Makes commands that write wait for each other. Without this, two at once can
+    # give the same id to two clauses, or lose each other's edit.
+    def lock
+      return yield if Gem.win_platform? # which cannot open a folder
+
+      File.open(root) do |folder|
+        folder.flock(File::LOCK_EX)
+        yield
+      end
+    end
 
     def suite = @suite ||= Suite.new(root, config.specs)
 

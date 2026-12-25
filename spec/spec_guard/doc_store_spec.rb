@@ -33,7 +33,7 @@ RSpec.describe SpecGuard::DocStore do
       doc "  - id: I1\n    clause: \"One#{character} more.\"\n  - id: I2\n    clause: Two.\n"
       before = read(path)
 
-      expect(run("retire", "orders#I1")).to match([2, /was not changed.*it would change another clause/])
+      expect(run("retire", "orders#I1")).to match([2, /unusual line break/])
       expect(read(path)).to eq(before)
     end
   end

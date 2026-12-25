@@ -50,7 +50,7 @@ module SpecGuard
     end
 
     def between(from, to, line)
-      indent = @source.lines[line - 1].to_s[/\A[ \t]*/]
+      indent = lines[line - 1].to_s[/\A[ \t]*/]
       words = []
       depth = 0
       (index_from(from)...tokens.size).each do |index|
@@ -64,6 +64,8 @@ module SpecGuard
     end
 
     private
+
+    def lines = @lines ||= @source.lines
 
     # In the order they are read, so what a heredoc holds follows its opening.
     def tokens = @tokens ||= Prism.lex(@source).value.map(&:first)

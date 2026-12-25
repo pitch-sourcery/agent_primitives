@@ -16,7 +16,7 @@ module SpecGuard
 
     # `all` covers the examples with no tag as well, but reports only the ones
     # that were removed, skipped or lost assertions.
-    def initialize(project, base: "HEAD", all: project.config.all)
+    def initialize(project, base: "HEAD", all: nil)
       @project = project
       @all = all
       @base = base
@@ -24,33 +24,14 @@ module SpecGuard
 
     def call
       git = Git.new(@project.root)
-      commit = git.base(@base)
-      config = config_at(git, commit)
-      git.checkout(commit, [config.docs, config.specs]) do |directory|
-        Result.new(findings: compare(Project.new(directory, config: config)), base: commit, all: @all,
-                   capabilities: @project.capabilities.size)
-      end
+      baseline = Baseline.new(@project, git.base(@base), git: git)
+      # Turning the setting off must not hide what it covered.
+      @all = @project.config.all || baseline.config.all if @all.nil?
+      findings = baseline.open { |before| compare(before) }
+      Result.new(findings: findings, base: baseline.commit, all: @all, capabilities: @project.capabilities.size)
     end
 
     private
-
-    # The folders that held the specs and docs then, so that settings cannot move
-    # them out of sight. A folder that did not exist then is looked for where it
-    # is now.
-    def config_at(git, commit)
-      settings = settings_at(git, commit)
-      folders = %i[docs specs].to_h do |key|
-        folder = settings.public_send(key)
-        [key, git.folder?(commit, folder) ? folder : @project.config.public_send(key)]
-      end
-      @project.config.with(**folders)
-    end
-
-    def settings_at(git, commit)
-      Config.parse(git.file(commit, Config::FILE) || "")
-    rescue Error
-      Config.new
-    end
 
     def compare(before)
       ensure_examples!(before)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "shellwords"
 require_relative "doc_store"
 
 module SpecGuard
@@ -22,7 +23,7 @@ module SpecGuard
       capability = @project.capability(name)
       raise Error, "#{name} exists: change its status with `spec_guard status`" if capability && status
 
-      document = capability ? document(capability) : CapabilityDocument.build(name, status: first_status(status))
+      document = capability ? document(capability) : new_document(name, status)
       id = next_id(capability)
       document.add_clause(id, sentence(text))
       document.add_history(entry("added: #{id}", why))
@@ -68,8 +69,7 @@ module SpecGuard
         restore(document, capability, restored)
         document.add_history(entry("dropped: #{clause.id} “#{Wording.one_line(clause.text)}”", why))
       end
-      ["#{reference} is removed", *restored.map { |other| "#{capability.name}##{other.id} is active again" },
-       *leftover(reference)]
+      ["#{reference} is removed", *after_removal(reference, restored.map { |other| "#{capability.name}##{other.id}" })]
     end
 
     # Replaces a clause with a new one, and keeps the old one on record.
@@ -100,18 +100,14 @@ module SpecGuard
     # Sets the status. `plan` is the plan behind a planned or amending doc.
     def status(name, status, plan: nil, why: nil)
       capability = find(name)
-      check_status(status, plan)
-      plan ||= capability.plan if status == "amending"
-      changes = status == "built" ? built_changes(capability) : {}
-      document = document(capability)
-      write_evaluations(document, changes)
-      document.set("plan", (plan if status == "amending"))
-      document.set("status", status)
-      reason = [status, plan || capability.plan].compact.join(": ")
-      document.add_history(entry(reason, why)) unless recorded?(capability, status, plan, why)
-      warnings = status == "built" ? inspect_built(document, capability) : []
-      @store.save(name, document)
-      [*evaluations(capability).describe(changes), *warnings, "#{name} is #{status}"]
+      change = StatusChange.new(@project, capability, status, plan: plan)
+      messages = nil
+      edit(capability) do |document|
+        messages = change.apply(document)
+        text = entry(change.reason, why)
+        document.add_history(text) unless why ? capability.history.include?(text) : change.recorded?
+      end
+      messages
     end
 
     # Adds an entry for what no other command records, such as a rejected option.
@@ -147,31 +143,6 @@ module SpecGuard
       changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths) }
     end
 
-    # What `built` would write in the `evaluations:` lists.
-    def built_changes(capability)
-      evaluations(capability).tap { |evaluations| refuse_built(capability, evaluations.owed) }.changes
-    end
-
-    # Asks what `check` would say. Its warnings do not stand in the way.
-    def inspect_built(document, capability)
-      built = Capability.new(capability.path, document.to_s)
-      errors, warnings = Check.new(@project).doc(built).partition(&:error?).map do |findings|
-        findings.map { |finding| "#{finding.path}:#{finding.line}  #{finding.message}" }
-      end
-      refuse_built(capability, errors)
-      warnings
-    end
-
-    def refuse_built(capability, reasons)
-      raise Error, ["#{capability.name} is not built yet:", *reasons].join("\n  ") if reasons.any?
-    end
-
-    # Whether the history already says this, so that it is not said twice.
-    def recorded?(capability, status, plan, why)
-      details = [plan, (sentence(why) if why)].compact
-      capability.status == status && details.all? { |text| capability.history.any? { |entry| entry.include?(text) } }
-    end
-
     # Makes clauses active again, with the proofs that are still tagged for them.
     def restore(document, capability, clauses)
       clauses.each do |clause|
@@ -182,19 +153,20 @@ module SpecGuard
       end
     end
 
-    def check_status(status, plan)
-      statuses = Capability::STATUSES
-      raise Error, "status must be one of #{statuses.join(', ')}" unless statuses.include?(status)
-      raise Error, "--plan is only for planned and amending" if plan && !%w[planned amending].include?(status)
-      raise Error, "plan #{plan} does not exist" if plan && !File.file?(@project.path(plan))
-      return unless status == "amending" && plan.nil? && @project.config.require_plan
+    def new_document(name, status)
+      twin = @project.capabilities.find { |other| other.name.casecmp?(name) }
+      raise Error, "#{name} differs from #{twin.name} only in case" if twin
+      raise Error, "README.md describes the folder: use another name" if name.casecmp?("README")
 
-      raise Error, "require_plan is on: name the plan with --plan"
-    end
+      outer = @project.outer
+      if outer
+        raise Error, "this is inside the project at #{outer}: run it there. For a project of its own, make " \
+                     "#{@project.config.specs}/ here first"
+      end
 
-    def first_status(status)
       status ||= @project.config.require_plan ? "shaping" : Capability::DEFAULT_STATUS
-      status.tap { check_status(status, nil) }
+      StatusChange.new(@project, nil, status)
+      CapabilityDocument.build(name, status: status)
     end
 
     def find(name) = @project.capability(name) || raise(Error, "no capability doc is named #{name}.md")
@@ -208,23 +180,13 @@ module SpecGuard
       [capability, clause]
     end
 
-    # An active clause that nobody can rely on yet: the main branch does not have
-    # it, or has it in a doc that is still being shaped.
+    # An active clause that nobody relies on yet.
     def draft(reference, command)
       capability, clause = active(reference)
-      return [capability, clause] if unmerged?(capability, clause)
+      reason = Agreement.new(@project).reason(capability, clause)
+      return [capability, clause] if reason.nil?
 
-      state = Git.new(@project.root).repository? ? "is already agreed" : "may be agreed, as there is no git repository"
-      raise Error, "#{reference} #{state}: use `spec_guard #{command}`, which keeps the old promise on record"
-    end
-
-    def unmerged?(capability, clause)
-      git = Git.new(@project.root)
-      return capability.status == "shaping" unless git.repository?
-      return true if (text = git.mainline_file(capability.path)).nil?
-
-      merged = Capability.new(capability.path, text)
-      merged.status == "shaping" || merged.clause(clause.id).nil?
+      raise Error, "#{reference} #{reason}: use `spec_guard #{command}`, which keeps the old promise on record"
     end
 
     # Ids are never reused, so a superseded or dropped clause still counts.
@@ -243,19 +205,26 @@ module SpecGuard
       ["#{@today} — #{sentence(text).delete_suffix('.')}.", (sentence(why) if why)].compact.join(" ")
     end
 
-    def retag(reference, replacement)
-      proofs = @project.suite.proofs[reference]
-      return [] if proofs.empty?
+    def after_removal(reference, names)
+      names.map { |name| "#{name} is active again" } +
+        (names.one? ? retag(reference, names.first) : leftover(reference))
+    end
 
-      ["Change each example that proved it, then tag it for the new clause:",
-       *proofs.map { |example| "  spec_guard tag #{example.path}:#{example.line} '#{replacement}'" }]
+    # Tagging comes first, because it does not move any lines.
+    def retag(reference, replacement)
+      commands = @project.suite.proofs[reference].map do |example|
+        "  spec_guard tag #{Shellwords.escape("#{example.path}:#{example.line}")} '#{replacement}'"
+      end
+      return [] if commands.empty?
+
+      ["Tag each example that proved it for #{replacement}, change it to match, then run `spec_guard sync`:", *commands]
     end
 
     def leftover(reference)
       proofs = @project.suite.proofs[reference]
       return [] if proofs.empty?
 
-      ["Delete each example that proved it, or remove its tag:",
+      ["Take the tag off each example that proved it, and delete the example if it proves nothing else:",
        *proofs.map { |example| "  #{example.path}:#{example.line}  #{example.title}" }]
     end
 

@@ -73,8 +73,7 @@ module SpecGuard
         letter = @output.paint(finding.letter, COLOURS.fetch(finding.severity))
         @output.puts "  #{position(finding).ljust(width)}   #{letter}  #{finding.message}   [#{finding.code}]"
         finding.details.each do |detail|
-          text = detail.label ? "#{detail.label}:  #{Wording.excerpt(detail.text, limit: 100)}" : detail.text
-          @output.puts "#{' ' * (width + 7)}#{text}"
+          @output.puts "#{' ' * (width + 7)}#{[detail.label, detail.text].compact.join(':  ')}"
         end
       end
     end

@@ -39,13 +39,13 @@ Each step works on its own. Stop at the first one that is enough.
 
 ## 1. Cover the whole suite
 
-`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, is now skipped, or lost assertions. That includes assertions in a helper method or a `before` block of the same file. It says nothing about new examples, other edits, or an example that moved whole to another file.
+`diff --all` compares every example in your working copy with an earlier revision. It tells you when one was removed, lost assertions, or lost a case from the list it loops over. It also tells you when one is now skipped or left out, even if only on a condition. That includes assertions and skips in a helper method or a `before` block of the same file. It says nothing about new examples, other edits, or an example that moved whole to another file.
 
 `--base main` compares with the point where your branch left `main`. The default is your last commit.
 
 A notice is something for a person to look at, so `diff` exits 0. Add `--strict` to exit 1 instead. To leave an example out, tag it `guard: false`.
 
-**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a change to the app that makes a spec pass for the wrong reason.
+**What it cannot see:** `diff` reads your specs one file at a time, and never runs them. A change in another file, such as a factory, a support helper or a shared example, is not reported. Nor is a change to the app that makes a spec pass for the wrong reason. `--all` counts the assertions that are written down. It does not notice an assertion that is still there but can no longer fail, such as one inside a `rescue`. Guard the example, as in step 2, to hear about any edit.
 
 ## 2. Guard the specs you care about
 
@@ -60,7 +60,7 @@ end
 
 You can also tag by line number, with `spec_guard tag spec/models/order_spec.rb:12`. A tag on a `describe` or `context` guards every example inside it. Without `--all`, `diff` reports only the guarded examples.
 
-`diff` also follows what a guarded example uses in its own file: `let`, `subject`, hooks, helper methods, constants, shared groups, and the loop around it. One change there can reach many examples, so you get one notice for it:
+`diff` also follows what a guarded example depends on in its own file: `let`, `subject`, hooks, helper methods, matchers, constants, shared groups, and any loop or condition around it. One change there can reach many examples, so you get one notice for it:
 
 ```
 spec/models/order_spec.rb
@@ -155,7 +155,7 @@ cancellations (planned)
 
 When the work is done, run `spec_guard status cancellations built`. It refuses while a clause has no proof, a case is empty or skipped, or `check` would fail for any other reason. After that, `check` holds the doc to it.
 
-To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped.
+To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped. "Merged" means on your main branch: `origin/HEAD`, `main` or `master`.
 
 | Status | Means | A clause with no proof |
 | --- | --- | --- |

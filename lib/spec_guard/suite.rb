@@ -5,12 +5,14 @@ require_relative "spec_file"
 module SpecGuard
   # The spec files of a project.
   class Suite
+    INCLUSION = Regexp.union(Inclusion::ALL)
     TAGGED = /\b(?:guard|intent)\b/
 
     def initialize(root, directory)
       @root = root
       @directory = directory
       @files = {}
+      @included = Hash.new { |included, name| included[name] = included?(name) }
     end
 
     # The guarded examples.
@@ -41,43 +43,39 @@ module SpecGuard
     def include?(path) = (@known ||= paths.to_set).include?(path)
 
     # The name of a shared group around the example that nothing in the specs
-    # folder mentions again, so that the example never runs. nil when there is none.
-    def unused_group(example) = example.shared_groups.find { |name| mentions(name) < 2 }
+    # folder includes, so that the example never runs. nil when there is none.
+    def unused_group(example) = example.shared_groups.find { |name| !@included[name] }
 
     # nil when the file does not exist.
     def file(relative)
       @files.fetch(relative) do
-        path = File.join(@root, relative)
-        @files[relative] = File.file?(path) ? SpecFile.new(relative, File.read(path, encoding: "UTF-8")) : nil
+        @files[relative] = (SpecFile.new(relative, read(relative)) if File.file?(File.join(@root, relative)))
       end
     end
 
     private
 
-    # How often a name is written in the specs folder, as a string or a symbol.
-    def mentions(name)
-      word = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
-      ruby.sum { |text| text.scan(word).size }
+    # Support files include groups as well. Only the files that could name the
+    # group are parsed.
+    def included?(name)
+      ruby.any? { |path, text| (INCLUSION.match?(text) || text.include?(name)) && file(path).includes?(name) }
     end
 
-    # Every Ruby file in the folder, because support files include groups as well.
-    def ruby
-      @ruby ||= Dir.glob("**/*.rb", base: File.join(@root, @directory))
-                   .map { |file| File.join(@root, @directory, file) }.select { |file| File.file?(file) }
-                   .map { |file| File.read(file, encoding: "UTF-8").scrub }
-    end
+    # Every Ruby file in the folder, with its text.
+    def ruby = @ruby ||= list("**/*.rb").to_h { |path| [path, read(path).scrub] }
 
     # Most spec files carry no tag, so only the ones that mention one are parsed.
     def tagged_files
-      @tagged_files ||= paths.filter_map do |path|
-        file(path) if TAGGED.match?(File.read(File.join(@root, path), encoding: "UTF-8").scrub)
-      end
+      @tagged_files ||= paths.select { |path| TAGGED.match?(read(path).scrub) }.map { |path| file(path) }
     end
 
-    def paths
-      @paths ||= Dir.glob("**/*_spec.rb", base: File.join(@root, @directory))
-                    .map { |name| File.join(@directory, name) }
-                    .select { |path| File.file?(File.join(@root, path)) }
+    def paths = @paths ||= list("**/*_spec.rb")
+
+    def list(pattern)
+      Dir.glob(pattern, base: File.join(@root, @directory)).map { |name| File.join(@directory, name) }
+         .select { |path| File.file?(File.join(@root, path)) }
     end
+
+    def read(path) = File.read(File.join(@root, path), encoding: "UTF-8")
   end
 end

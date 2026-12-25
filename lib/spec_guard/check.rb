@@ -120,6 +120,9 @@ module SpecGuard
     end
 
     def evaluations(capability, clause)
+      # A withdrawn capability owes no proof, so its specs can go.
+      return [] if capability.status == "deprecated"
+
       reference = Reference.new(capability: capability.name, clause_id: clause.id)
       clause.evaluations.filter_map do |path|
         if !File.exist?(@project.path(path))

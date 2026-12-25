@@ -23,7 +23,7 @@ module SpecGuard
           next [removed(was)] if now.nil?
           next [unreadable(now)] if now.clauses.empty? && now.findings.any?
 
-          [status(was, now), history(was, now)].compact + clauses(was, now)
+          [incomplete(was, now), status(was, now), history(was, now)].compact + clauses(was, now)
         end
       end
 
@@ -42,6 +42,15 @@ module SpecGuard
                "this doc cannot be read, so it was not compared: #{fault.message}")
       end
 
+      # What could not be read then cannot be compared now.
+      def incomplete(was, now)
+        return if was.findings.empty?
+
+        notice(now.path, 1, "doc/unreadable",
+               "this doc could not be read in full at the earlier revision, so it was not compared in full: " \
+               "#{was.findings.first.message}")
+      end
+
       def status(was, now)
         if rank(now) < rank(was)
           notice(now.path, 1, "status/downgraded",
@@ -54,10 +63,15 @@ module SpecGuard
 
       def rank(capability) = RANKS.fetch(capability.status, UNKNOWN_RANK)
 
-      # History is append-only, so the old entries must still open the new list.
-      # Only the first difference is reported: it moves every entry after it.
+      # History only grows, so the old entries must all be there in the same order.
+      # A merge can put new ones between them.
       def history(was, now)
-        entry, = was.history.zip(now.history).find { |old, new| old != new }
+        rest = now.history
+        entry = was.history.find do |old|
+          index = rest.index(old)
+          rest = rest.drop(index + 1) if index
+          index.nil?
+        end
         return if entry.nil?
 
         notice(now.path, 1, "history/rewritten",
@@ -72,7 +86,7 @@ module SpecGuard
       end
 
       def clause(now, old, new, agreed:)
-        return [vanished(now, old)] if new.nil?
+        return [vanished(now, old, agreed: agreed)] if new.nil?
 
         found = [(rewritten(now, old, new) if agreed)]
         if new.active? then found << evaluations(now, old, new)
@@ -81,10 +95,10 @@ module SpecGuard
         found.compact
       end
 
-      def vanished(now, old)
-        notice(now.path, 1, "intent/vanished",
-               "#{old.id} is gone: #{quote(old.text)}. Use `spec_guard supersede` or `retire`, which keep the record " \
-               "of it (`superseded_by:` or `retired_on:`)")
+      def vanished(now, old, agreed:)
+        advice = " Use `spec_guard supersede` or `retire`, which keep the record of it " \
+                 "(`superseded_by:` or `retired_on:`)"
+        notice(now.path, 1, "intent/vanished", "#{old.id} is gone: #{quote(old.text)}.#{advice if agreed}")
       end
 
       def deactivated(now, old, new)

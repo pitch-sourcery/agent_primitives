@@ -37,6 +37,8 @@ module SpecGuard
       "version" => Command.new("", "print the version", [])
     }.freeze
 
+    WRITERS = %w[tag add plan supersede retire reword remove sync status history].freeze
+
     OPTIONS = {
       base: ["--base REF", "compare with this revision (default: HEAD)"],
       all: ["--[no-]all", "cover every example, tagged or not"],
@@ -57,25 +59,37 @@ module SpecGuard
 
     def run
       name = @argv.shift
-      return help if ["help", "-h", "--help"].include?(name)
-      return usage_error(name ? "unknown command: #{name}" : nil) unless COMMANDS.key?(name)
-
-      arguments, options = parse(name, COMMANDS.fetch(name))
-      return OK if options[:help]
-
-      send(name, *arguments, **options)
+      case name
+      when "help", "-h", "--help" then help
+      when "-v", "--version" then version
+      when *COMMANDS.keys then execute(name)
+      else usage_error(name)
+      end
     rescue OptionParser::InvalidOption => e
-      @err.puts "error: #{e.message} (put `--` before text that starts with a dash)"
-      ERROR
+      failure("#{e.message} (put `--` before text that starts with a dash)")
     rescue Error, OptionParser::ParseError => e
-      @err.puts "error: #{e.message}"
-      ERROR
+      failure(e.message)
+    rescue SystemStackError
+      failure("a file is nested too deeply to read")
     rescue SystemCallError => e
-      @err.puts "error: #{e.message.sub(/ @ \S+/, '')}"
-      ERROR
+      failure(e.message.sub(/ @ \S+/, ""))
     end
 
     private
+
+    def failure(message)
+      @err.puts "error: #{message}"
+      ERROR
+    end
+
+    def execute(name)
+      arguments, options = parse(name, COMMANDS.fetch(name))
+      return OK if options[:help]
+      return send(name, *arguments, **options) unless WRITERS.include?(name)
+
+      # The project is read inside the lock, so that nothing is out of date.
+      project.lock { send(name, *arguments, **options) }
+    end
 
     def parse(name, command)
       raise Error, "an argument is not valid UTF-8" unless @argv.all?(&:valid_encoding?)
@@ -110,8 +124,8 @@ module SpecGuard
       OK
     end
 
-    def usage_error(message)
-      @err.puts message if message
+    def usage_error(name)
+      @err.puts "unknown command: #{name}" if name
       @err.puts help_text
       ERROR
     end
@@ -167,7 +181,11 @@ module SpecGuard
     def reword(clause, text, **) = print(editor.reword(Reference.parse!(clause), text, **))
     def remove(clause, **) = print(editor.remove(Reference.parse!(clause), **))
     def sync(capability = nil) = print(editor.sync(capability))
-    def status(capability, status, **) = print(editor.status(capability, status, **))
+
+    def status(capability, status, plan: nil, **)
+      print(editor.status(capability, status, plan: plan && relative(plan), **))
+    end
+
     def history(capability, text) = print(editor.history(capability, text))
     def version = print(VERSION)
 
