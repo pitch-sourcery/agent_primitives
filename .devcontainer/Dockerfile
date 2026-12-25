@@ -2,8 +2,8 @@
 # Debian/glibc: supported base for Cursor and VS Code remote server (Alpine/musl is not).
 #
 # Ruby, not Node: this repo is a gem. Its own tooling is bundler, rspec, and
-# rubocop; the skills under skills/ are markdown. git and tar are runtime
-# needs, not conveniences: `guard` and `proofs --since` shell out to both.
+# rubocop. git is a runtime need, not a convenience: `diff` and
+# `proofs --since` shell out to it.
 #
 # Latest Ruby here, deliberately ahead of the gemspec's required_ruby_version —
 # the floor is the oldest supported Ruby so consuming apps trail at their own

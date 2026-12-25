@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "spec_guard/cli"
+
+# Specs and docs are UTF-8, whatever locale the shell runs in.
+Encoding.default_external = Encoding::UTF_8
+
+exit SpecGuard::CLI.new(ARGV).run

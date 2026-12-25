@@ -6,5 +6,7 @@ gemspec
 
 gem "rake", require: false
 gem "rspec", "~> 3.13"
-gem "rubocop", "~> 1.66", require: false
-gem "rubocop-rails-omakase", require: false
+gem "rubocop", "~> 1.90", require: false
+gem "rubocop-performance", require: false
+gem "rubocop-rake", require: false
+gem "rubocop-rspec", require: false
