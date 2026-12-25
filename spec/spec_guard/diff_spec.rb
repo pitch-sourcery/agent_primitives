@@ -528,6 +528,26 @@ RSpec.describe SpecGuard::Diff do
       expect(codes).to be_empty
     end
 
+    it "tells it apart from a clause's example of the same name" do
+      capability "orders", <<~DOC
+        ---
+        intent:
+          - id: I1
+            clause: An order never exceeds the credit limit.
+            evaluations: [spec/models/order_spec.rb]
+        ---
+      DOC
+      write "spec/models/order_spec.rb", <<~SPEC
+        RSpec.describe Order do
+          it("refuses", guard: "orders#I1") { expect(1).to eq(1) }
+          context("when late") { it("refuses", guard: true) { expect(2).to eq(2) } }
+        end
+      SPEC
+      commit
+
+      expect(codes).to be_empty
+    end
+
     it "covers every example in a guarded group" do
       group = <<~SPEC
         RSpec.describe Order, :guard do

@@ -27,7 +27,10 @@ module SpecGuard
         end
       end
 
+      # Proves a clause, and did before, so it is not what a plain guard became.
       def already_linked?(example)
+        return false if example.standalone?
+
         @linked_before ||= @before.examples.reject(&:standalone?).group_by(&:path)
         @linked_before.fetch(example.path, []).any? { |old| old.digest == example.digest || old.name == example.name }
       end

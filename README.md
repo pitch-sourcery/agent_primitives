@@ -139,33 +139,33 @@ The old clause stays on record, marked as superseded, and the new one gets a new
 A capability doc can also say what you intend to build. Agree on the promises, and on the cases that will prove them, before any code exists:
 
 ```console
-$ bundle exec spec_guard add refunds "A buyer can refund an unshipped order." --status shaping
-$ bundle exec spec_guard plan 'refunds#I1' spec/models/refund_spec.rb "refunds an unshipped order"
-$ bundle exec spec_guard plan 'refunds#I1' spec/models/refund_spec.rb "refuses a shipped order"
-$ bundle exec spec_guard status refunds planned
+$ bundle exec spec_guard add cancellations "A buyer can cancel an unshipped order." --status shaping
+$ bundle exec spec_guard plan 'cancellations#I1' spec/models/cancellation_spec.rb "cancels an unshipped order"
+$ bundle exec spec_guard plan 'cancellations#I1' spec/models/cancellation_spec.rb "refuses a shipped order"
+$ bundle exec spec_guard status cancellations planned
 ```
 
 `plan` names the spec file in the doc, and writes each case as an example with no body, which RSpec reports as pending:
 
 ```ruby
-RSpec.describe "Refund" do
-  it "refunds an unshipped order", guard: "refunds#I1"
-  it "refuses a shipped order", guard: "refunds#I1"
+RSpec.describe "Cancellation" do
+  it "cancels an unshipped order", guard: "cancellations#I1"
+  it "refuses a shipped order", guard: "cancellations#I1"
 end
 ```
 
-`spec_guard proofs refunds` then shows what is left to build:
+`spec_guard proofs cancellations` then shows what is left to build:
 
 ```
-refunds (planned)
+cancellations (planned)
 
-  I1  A buyer can refund an unshipped order.
-      spec/models/refund_spec.rb — 2 tagged examples, 2 to write
-        :4  refunds an unshipped order    to write
+  I1  A buyer can cancel an unshipped order.
+      spec/models/cancellation_spec.rb — 2 tagged examples, 2 to write
+        :4  cancels an unshipped order    to write
         :5  refuses a shipped order       to write
 ```
 
-When the work is done, run `spec_guard status refunds built`. It refuses while a clause has no proof, or while a case is empty or skipped. After that, `check` holds the doc to it.
+When the work is done, run `spec_guard status cancellations built`. It refuses while a clause has no proof, or while a case is empty or skipped. After that, `check` holds the doc to it.
 
 To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped.
 
@@ -177,7 +177,7 @@ To change something that is already live, run `spec_guard status orders amending
 | `amending` | Live, and being changed | is a warning |
 | `deprecated` | Withdrawn | is allowed |
 
-If you also write plans as documents, `--plan docs/plans/refunds.md` records the path in the doc's history.
+If you also write plans as documents, `--plan docs/plans/cancellations.md` records the path in the doc's history.
 
 ## In CI
 

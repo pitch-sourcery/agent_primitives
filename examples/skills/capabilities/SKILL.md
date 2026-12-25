@@ -39,7 +39,7 @@ Do not describe the code in these docs: that goes stale, and the code already sa
 | Withdraw a promise | `spec_guard retire 'orders#I2' --why "…"` |
 | Fix the words of a clause that is not merged yet | `spec_guard reword 'orders#I2' "…"` |
 | Take out a clause that is not merged yet | `spec_guard remove 'orders#I2' --why "…"` |
-| Record a rejected option or accepted debt | `spec_guard history orders "Rejected a Refund model: nobody opens one alone."` |
+| Record a rejected option or accepted debt | `spec_guard history orders "Rejected a Cancellation model: nobody opens one alone."` |
 
 ## Proving a clause
 
@@ -87,13 +87,13 @@ spec_guard sync
 
 The doc is the intent to build: the promises, and the cases that will prove them, agreed before the code.
 
-1. **Write the clauses.** For a new capability, `spec_guard add refunds "…" --status shaping`. For a live one, `spec_guard status orders amending`, then `add` or `supersede`.
-2. **Plan every case that will prove them.** `spec_guard plan 'refunds#I1' spec/models/refund_spec.rb "refuses a shipped order"` writes an empty example and names its file in the doc. Give each case one home, in the kind of spec that can fail for the right reason.
-3. **Show the user** `spec_guard proofs refunds`, with the clauses the work must not break. Wait for their approval. Until then, `reword` and `remove` change a clause.
-4. **At approval,** run `spec_guard status refunds planned --why "Rejected …"`. A doc that is `amending` stays so: record the rejected options with `spec_guard history`.
-5. **Build.** Fill in each empty example and see it fail before you make it pass. `spec_guard proofs refunds` lists what is still to write. Do not drop a planned case without asking.
-6. **Close out.** Run `spec_guard status refunds built`, which refuses while a case is empty, skipped or missing. Then run `check` and `diff`.
+1. **Write the clauses.** For a new capability, `spec_guard add cancellations "…" --status shaping`. For a live one, `spec_guard status orders amending`, then `add` or `supersede`.
+2. **Plan every case that will prove them.** `spec_guard plan 'cancellations#I1' spec/models/cancellation_spec.rb "refuses a shipped order"` writes an empty example and names its file in the doc. Give each case one home, in the kind of spec that can fail for the right reason.
+3. **Show the user** `spec_guard proofs cancellations`, with the clauses the work must not break. Wait for their approval. Until then, `reword` and `remove` change a clause.
+4. **At approval,** run `spec_guard status cancellations planned --why "Rejected …"`. A doc that is `amending` stays so: record the rejected options with `spec_guard history`.
+5. **Build.** Fill in each empty example and see it fail before you make it pass. `spec_guard proofs cancellations` lists what is still to write. Do not drop a planned case without asking.
+6. **Close out.** Run `spec_guard status cancellations built`, which refuses while a case is empty, skipped or missing. Then run `check` and `diff`.
 
 If the plan is dropped, run `spec_guard remove` for each new clause. That brings back a clause it was going to replace. Then restore the status.
 
-If the team also writes plans as documents, add `--plan docs/plans/refunds.md` to the `status` commands. `require_plan: true` in `.spec_guard.yml` makes `check` insist on it.
+If the team also writes plans as documents, add `--plan docs/plans/cancellations.md` to the `status` commands. `require_plan: true` in `.spec_guard.yml` makes `check` insist on it.
