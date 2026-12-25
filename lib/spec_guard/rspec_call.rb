@@ -21,6 +21,9 @@ module SpecGuard
     # that skip the example around them.
     BLOCK_EXAMPLES = %w[pending skip focus].freeze
 
+    # What can stand before the call.
+    RECEIVERS = [nil, "self", "RSpec", "::RSpec"].freeze
+
     NAMED = [Prism::StringNode, Prism::SymbolNode].freeze
 
     # What can be only the name of a group.
@@ -45,17 +48,24 @@ module SpecGuard
     end
 
     def self.kind_of(node)
-      return unless [nil, "self", "RSpec", "::RSpec"].include?(node.receiver&.slice)
+      return unless RECEIVERS.include?(node.receiver&.slice) || on_variable?(node)
 
       name = node.name.to_s
-      block = node.block.is_a?(Prism::BlockNode)
-      return :group if block && GROUPS.include?(name)
-
-      # Without a block these need a name: a bare `example` is something else.
-      named = node.arguments && [*Inclusion::EXAMPLES, *EXAMPLES].include?(name)
-      :example if named || (block && [*EXAMPLES, *BLOCK_EXAMPLES].include?(name))
+      if node.block.is_a?(Prism::BlockNode)
+        return :group if GROUPS.include?(name)
+        return :example if [*EXAMPLES, *BLOCK_EXAMPLES].include?(name)
+      end
+      # Without a block it needs a name: a bare `example` is something else.
+      :example if node.arguments && [*Inclusion::EXAMPLES, *EXAMPLES].include?(name)
     end
     private_class_method :kind_of
+
+    # `base.it "…" do`, as in the `extended` method of a module.
+    def self.on_variable?(node)
+      node.receiver.is_a?(Prism::LocalVariableReadNode) && node.block.is_a?(Prism::BlockNode) &&
+        NAMED.include?(node.arguments&.arguments&.first.class)
+    end
+    private_class_method :on_variable?
 
     # Finds out whether a piece of code defines examples.
     class Finder < Prism::Visitor
@@ -135,15 +145,23 @@ module SpecGuard
       end
     end
 
-    # Skipped by its name, its metadata or a missing block, whatever its code says.
-    def skipped?
-      return false if inclusion?
+    # Whether each option leaves the example out: true, false, or nil when that is
+    # only known at run time. An option on an example or an inner group replaces the
+    # same one further out. A group can also take back the skip in its own name.
+    def left_out
+      return {} if inclusion?
 
-      name.start_with?("x") || Reach::SKIPS.include?(name) || block.nil? || left_out.include?(true)
+      flagged = (flags.map(&:unescaped) & Reach::SKIPS).to_h { |flag| [flag, true] }
+      options = pairs.select { |pair| CONDITIONS.include?(key(pair)) }
+                     .to_h { |pair| [key(pair), Reach.truth(pair.value, negate: key(pair) == "if")] }
+      group? ? { **named_out, **flagged, **options } : { **flagged, **options, **named_out }
     end
 
+    # Skipped by its name, its metadata or a missing block, whatever its code says.
+    def skipped? = left_out.value?(true)
+
     # Skipped when the metadata says so at run time.
-    def conditional? = !inclusion? && left_out.include?(nil)
+    def conditional? = left_out.value?(nil)
 
     # Named, but with no code to run yet.
     def unwritten? = example? && !inclusion? && (block.nil? || (block.is_a?(Prism::BlockNode) && body.nil?))
@@ -188,12 +206,9 @@ module SpecGuard
       end
     end
 
-    # What each option that can leave the example out does: true, false, or nil when
-    # that is only known at run time.
-    def left_out
-      flagged = flags.map(&:unescaped).intersect?(Reach::SKIPS)
-      options = pairs.select { |pair| CONDITIONS.include?(key(pair)) }
-      [flagged, *options.map { |pair| Reach.truth(pair.value, negate: key(pair) == "if") }]
+    # What the name of the call, or a missing block, does by itself.
+    def named_out
+      name.start_with?("x") || Reach::SKIPS.include?(name) || block.nil? ? { "skip" => true } : {}
     end
   end
 end

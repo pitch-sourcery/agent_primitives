@@ -50,7 +50,7 @@ module SpecGuard
     def skipped?
       return @skipped if defined?(@skipped)
 
-      @skipped = calls.any?(&:skipped?) || @setup.skips?(@call.inclusion? ? [] : Certain.in([@call.body]))
+      @skipped = left_out? || @setup.skips?(@call.inclusion? ? [] : Certain.in([@call.body]))
     end
 
     # The conditions in its own code that can skip it.
@@ -91,8 +91,7 @@ module SpecGuard
 
     private
 
-    # The example and the groups around it.
-    def calls = [@call, *@groups]
+    def left_out? = [*@groups, @call].map(&:left_out).inject(:merge).value?(true)
 
     # The names in its own code.
     def uses = @uses ||= Names.in([@call.block])

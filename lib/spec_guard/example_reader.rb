@@ -50,13 +50,12 @@ module SpecGuard
 
     def visit_lambda_node(node) = condition(node, "lambda", [node.parameters]) { super }
 
+    # After `begin … end`, the condition is looked at only when the code has run.
     def visit_while_node(node)
-      condition(node, "while", [node.predicate], runs: Reach.truth(node.predicate)) { super }
+      runs = node.begin_modifier? || Reach.truth(node.predicate, negate: node.is_a?(Prism::UntilNode))
+      condition(node, node.keyword_loc.slice, [node.predicate], runs: runs) { super }
     end
-
-    def visit_until_node(node)
-      condition(node, "until", [node.predicate], runs: Reach.truth(node.predicate, negate: true)) { super }
-    end
+    alias visit_until_node visit_while_node
 
     def visit_and_node(node) = condition(node, "and", [node.left], runs: Reach.truth(node.left)) { super }
 

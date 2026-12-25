@@ -154,7 +154,11 @@ module SpecGuard
 
       example = example_name(block)
       return true if example.nil?
-      return false unless mentions?(Names.in([block.body]), example)
+
+      names = Names.in([block.body])
+      # Code that asks for its `binding` can reach the example without its name.
+      return true if names.include?("binding")
+      return false unless mentions?(names, example)
 
       mentions?(Certain.in([block.body], blocks: true), example) || nil
     end

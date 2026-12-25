@@ -93,6 +93,13 @@ RSpec.describe SpecGuard::Check do
     "under a hook that skips on a condition" => 'before { skip if ENV["CI"] }; %s',
     "in a shared group with a name made in a loop" =>
       "shared_examples('s 1') { %s }; [1].each { |n| include_examples \"s \#{n}\" }",
+    "under an `around` that finds it another way" =>
+      "around { |example| binding.local_variable_get(:example).run }; %s",
+    "in a loop that looks at its condition last" => "begin; %s; end while false",
+    "defined by a module on the group that extends it" =>
+      "Adds = Module.new { def self.extended(base) = base.%s }; extend Adds",
+    "in an inner group that takes back a skip" => "xdescribe(1) { describe(2, skip: false) { %s } }",
+    "in a group that takes back its own skip" => "xdescribe(1, skip: false) { %s }",
     "with a hook that uses an empty constant" => "NONE = [].freeze; before { @all = NONE }; %s",
     "in a loop over a list that is filled later" => "rows = []; rows << 1; rows.each { %s }",
     "whose helper skips when it is called on a condition" =>
@@ -114,6 +121,36 @@ RSpec.describe SpecGuard::Check do
             "RSpec.describe(1) { #{body.sub('%s', 'it("a", guard: "comment_threads#I1") { expect(1).to eq(1) }')} }"
 
       expect(codes).to be_empty
+    end
+  end
+
+  # RSpec takes the innermost value of each option.
+  {
+    "skip: true" => "skip: false", "pending: true" => "pending: false", "if: false" => "if: true",
+    "unless: true" => "unless: false"
+  }.each do |outer, inner|
+    it "accepts an example with `#{inner}` in a group with `#{outer}`" do
+      proven_tree
+      write "spec/system/comment_threads_spec.rb",
+            "RSpec.describe(1, #{outer}) { it('a', #{inner}, guard: 'comment_threads#I1') { expect(1).to eq(1) } }"
+
+      expect(codes).to be_empty
+    end
+  end
+
+  {
+    "`xit` with `skip: false`" =>
+      "describe(1) { xit('a', skip: false, guard: 'comment_threads#I1') { expect(1).to eq 1 } }",
+    "another option than the one of its group" =>
+      "describe(1, skip: true) { it('a', pending: false, guard: 'comment_threads#I1') { expect(1).to eq 1 } }",
+    "a `skip` in its code" =>
+      "describe(1, skip: true) { it('a', skip: false, guard: 'comment_threads#I1') { skip; expect(1).to eq 1 } }"
+  }.each do |what, code|
+    it "fails an example that is still skipped, with #{what}" do
+      proven_tree
+      write "spec/system/comment_threads_spec.rb", code
+
+      expect(codes).to eq(["proof/skipped"])
     end
   end
 
