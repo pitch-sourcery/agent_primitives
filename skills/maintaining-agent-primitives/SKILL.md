@@ -3,8 +3,7 @@ name: maintaining-agent-primitives
 description: >-
   Change the agent_primitives gem itself — the evals, guard, and proofs tooling,
   the importer, the shipped skills, and packaging. Use when editing anything in
-  this repository. Not for an app's primitives tree: maintaining-primitives
-  covers that.
+  this repository. Not for an app's primitives tree: primitives covers that.
 ---
 
 # Maintaining agent_primitives
@@ -46,8 +45,8 @@ a paragraph, grep `skills/` for it — if it already exists, cite it.
   because a name that does not match is a name that cannot be invoked. A
   `description` carries both *what* and *when*; it is the only text loaded
   before the skill fires.
-- **Cross-reference by skill name, never by path** — `primitives-format`
-  § Reading contract, not a file path. An app imports these skills into
+- **Cross-reference by skill name, never by path** — `primitives`
+  § What to read, not a file path. An app imports these skills into
   whatever directory its editor reads, so only the name resolves everywhere.
 - **Name a removed file in the CHANGELOG.** `import` only adds and overwrites
   its own files; it never deletes. A skill or reference dropped here stays in
@@ -84,5 +83,4 @@ the `## [Unreleased]` entry says what a consumer gets.
 
 ## Related
 
-- **An app's primitives tree, not this repo:** `maintaining-primitives`
-- **The tree's format:** `primitives-format`
+- **An app's primitives tree, not this repo:** `primitives`

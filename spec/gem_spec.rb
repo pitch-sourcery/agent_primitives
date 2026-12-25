@@ -28,7 +28,7 @@ RSpec.describe "gem packaging" do
   end
 
   it "ships every skill but the one that develops this gem" do
-    expect(spec.files).to include("skills/tagging-intent/SKILL.md")
+    expect(spec.files).to include("skills/primitives/SKILL.md")
 
     AgentPrimitives::DEV_ONLY.each do |name|
       expect(File.read(File.join(root, "agent_primitives.gemspec"))).to include(%("skills/#{name}/"))

@@ -16,7 +16,7 @@ module AgentPrimitives
   # with four denials, three of which got tagged, passes — and `Guard` is silent
   # too, because an untagged new example is growth and growth is silent there by
   # design. The rule those two leave unenforced is the one in
-  # `tagging-intent` § Tagging the Intent a Spec Proves:
+  # `primitives` § Proofs:
   # a clause proven by four examples is tagged on all four.
   #
   # This closes that gap as a **report**, not a gate. Exit code is always 0 and

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+Two skills replace the ten.
+
+- `primitives` holds the format, the planning steps, tagging, the commands and close-out. `capturing-primitives` interviews you to write the doc for a feature that already exists.
+- `import` never deletes, so remove these directories by hand: `primitives-format`, `tagging-intent`, `running-primitives-checks`, `planning-with-primitives`, `closing-out-primitives`, `reviewing-primitives`, `bootstrapping-primitives`, `maintaining-primitives`, `backfilling-primitives`, `integrating-primitives`. Remove any line in your own skills or rules that names one of them.
+
 ## [0.2.0] - 2026-12-21
 
 Run `agent_primitives import` again: five skills changed.

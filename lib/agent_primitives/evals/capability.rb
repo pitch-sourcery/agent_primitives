@@ -46,7 +46,7 @@ module AgentPrimitives
       NEXT_HEADING = /^##\s+/
 
       # `- YYYY-MM-DD — planned: docs/plans/<plan>.md.`, the line final approval
-      # appends (`planning-with-primitives` § At final approval).
+      # appends (`primitives` § Planning).
       PLANNED_ENTRY = /\A\d{4}-\d{2}-\d{2}\s+[—–-]+\s+planned\b/i
 
       # One intent clause. `line` is where its `id:` sits in the source file, so
@@ -187,7 +187,7 @@ module AgentPrimitives
 
       # Entries under `## Provenance`, one per bullet, with runs of internal
       # whitespace squeezed so re-spacing a line is not read as rewriting it.
-      # A provenance entry is one line by rule (`primitives-format` § Provenance —
+      # A provenance entry is one line by rule (`primitives` § A capability doc —
       # a multi-line entry is a lint finding), so a bullet wrapped onto a second
       # line is itself an edit `guard` reports, and its continuation is
       # deliberately not stitched back on.

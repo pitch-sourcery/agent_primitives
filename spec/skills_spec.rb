@@ -16,7 +16,7 @@ RSpec.describe "skill authoring" do
     %w[agent_harness_rails .mdc rails-reviewer rails-implementor rails-primitives-maintainer
        writing-rails-plans executing-rails-plan reviewing-rails-work implementing-rails-task
        refactoring-rails-specs brainstorming-rails-omakase rails-omakase-compass writing-tests
-       AgentHarnessRails]
+       AgentHarnessRails Pitch'd planning-a-slice executing-a-slice]
   end
 
   def skill_files = Dir.glob(File.join(AgentPrimitives.skills, "*/SKILL.md")).sort
@@ -25,23 +25,19 @@ RSpec.describe "skill authoring" do
     YAML.safe_load(File.read(path, encoding: "UTF-8")[/\A---\n(.*?)\n---\n/m, 1].to_s) || {}
   end
 
-  it "ships the ten skills an app imports and the one that develops this gem" do
+  it "ships the two skills an app imports and the one that develops this gem" do
     names = skill_files.map { |path| File.basename(File.dirname(path)) }
 
-    expect(names).to contain_exactly(
-      "primitives-format", "tagging-intent", "running-primitives-checks",
-      "planning-with-primitives", "closing-out-primitives", "reviewing-primitives",
-      "bootstrapping-primitives", "maintaining-primitives", "backfilling-primitives",
-      "integrating-primitives", "maintaining-agent-primitives"
-    )
+    expect(names).to contain_exactly("primitives", "capturing-primitives", "maintaining-agent-primitives")
   end
 
-  # The format block is where an agent learns which statuses exist. A status
-  # the tool accepts and the format never mentions is one no planner sets.
+  # The status table is where an agent learns which statuses exist. A status the
+  # tool accepts and the table never mentions is one no planner sets.
   it "documents exactly the statuses evals accepts" do
-    format = File.read(File.join(AgentPrimitives.skills, "primitives-format/SKILL.md"), encoding: "UTF-8")
+    skill = File.read(File.join(AgentPrimitives.skills, "primitives/SKILL.md"), encoding: "UTF-8")
+    table = skill[/^## Status\n(.*?)^## /m, 1]
 
-    expect(format).to include("status: #{AgentPrimitives::Evals::Capability::STATUSES.join(' | ')}")
+    expect(table.scan(/^\| `(\w+)`/).flatten).to match_array(AgentPrimitives::Evals::Capability::STATUSES)
   end
 
   it "gives every skill directory a SKILL.md, and puts SKILL.md nowhere deeper" do

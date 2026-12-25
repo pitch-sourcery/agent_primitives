@@ -286,8 +286,8 @@ RSpec.describe AgentPrimitives::CLI do
       status, out, = run("import", project)
 
       expect(status).to eq(0)
-      expect(out).to include("new:", "tagging-intent/SKILL.md")
-      expect(File).to exist(File.join(project, "tagging-intent/SKILL.md"))
+      expect(out).to include("new:", "primitives/SKILL.md")
+      expect(File).to exist(File.join(project, "primitives/SKILL.md"))
     end
 
     it "says so when everything is already current" do
