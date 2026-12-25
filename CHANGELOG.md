@@ -13,6 +13,7 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 - `plan` writes a case that is still to be built, as an empty example, and names its file in the doc. A doc can then say what to build before any code exists.
 - Commands write the docs and the tags: `add`, `supersede`, `retire`, `reword`, `remove`, `status`, `history`, `sync` and `tag`.
 - `diff --strict` exits 1 when there is a notice. `diff` reports an example that is now skipped.
+- `tag --replace` moves an example to another clause, such as after two branches gave one id to two clauses.
 - Commands that write wait for each other, and write a file whole or not at all.
 - `.spec_guard.yml` sets the folders, the tag that commands write, and `require_plan`.
 

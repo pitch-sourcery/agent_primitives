@@ -11,26 +11,43 @@ module SpecGuard
 
     # Why people may rely on the clause, or nil. When in doubt, they may.
     def reason(capability, clause)
-      return ("may be agreed, as there is no git repository" unless shaping?(capability)) unless @git.repository?
-      return unless merged?(capability.name, clause)
-
-      mainline ? "is already agreed" : "is committed, and no main branch was found to tell if it is merged"
+      name = capability.name
+      if !@git.repository?
+        "may be agreed, as there is no git repository" unless shaping?(capability)
+      elsif mainlines.any?
+        "is already agreed" if mainlines.any? { |line| held?(line, name, clause) || landed?(line, name, clause) }
+      elsif committed?(name, clause)
+        "is committed, and no main branch was found to tell if it is merged"
+      end
     end
 
     private
 
-    def mainline = @mainline ||= @git.mainline
+    def mainlines = @mainlines ||= @git.mainlines
 
-    # Compared with where this work left the main branch. A doc that cannot be
-    # read there may well hold the clause.
-    def merged?(name, clause)
-      doc = Baseline.new(@project, @git.base(mainline || "HEAD"), git: @git).capability(name)
-      return false if doc.nil? || shaping?(doc)
+    # A new repository has no commit yet.
+    def committed?(name, clause) = @git.commit("HEAD") && held?("HEAD", name, clause)
 
-      doc.findings.any? || !doc.clause(clause.id).nil?
+    # Whether the clause was there when this work left the branch. A doc that cannot
+    # be read there may well hold it.
+    def held?(line, name, clause)
+      doc = agreed_doc(@git.base(line), name)
+      !doc.nil? && (doc.findings.any? || !doc.clause(clause.id).nil?)
     end
 
-    # Nobody relies on a capability that is still being shaped.
+    # Whether the branch has the same clause now. After a squash merge, it is not
+    # there where this work left the branch. Another clause can have the same id.
+    def landed?(line, name, clause)
+      text = agreed_doc(@git.commit(line), name)&.clause(clause.id)&.text
+      !text.nil? && Wording.one_line(text) == Wording.one_line(clause.text)
+    end
+
+    # The doc at that commit, or nil. Nobody relies on one that is being shaped.
+    def agreed_doc(commit, name)
+      doc = Baseline.new(@project, commit, git: @git).capability(name)
+      doc unless doc.nil? || shaping?(doc)
+    end
+
     def shaping?(capability) = capability.status == "shaping"
   end
 end

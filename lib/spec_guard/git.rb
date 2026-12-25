@@ -9,34 +9,55 @@ require "tmpdir"
 module SpecGuard
   # The git commands the reports need, run without a shell.
   class Git
-    # Where to look for the branch that work is merged into.
+    # Where to look for the branches that work is merged into.
     MAINLINES = %w[origin/HEAD origin/main origin/master main master].freeze
 
-    # Git sets these for a hook. They would win over the folder given with `-C`.
-    ENVIRONMENT = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX].to_h { |name| [name, nil] }.freeze
+    # Git sets the first four for a hook. They would win over the folder given with
+    # `-C`. The last one keeps its messages in English.
+    ENVIRONMENT = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil, "GIT_PREFIX" => nil,
+                    "LC_ALL" => "C" }.freeze
 
     def initialize(root)
       @root = root
     end
 
-    # The main branch, or nil when none is known.
-    def mainline = MAINLINES.find { |name| run("rev-parse", "--verify", "--quiet", "#{name}^{commit}") }
+    # Every main branch there is, because one of them can be out of date. The one
+    # that is checked out holds this work, so it counts only when it is alone.
+    def mainlines
+      found = MAINLINES.select { |name| commit(name) }
+      others = found - [run("symbolic-ref", "--quiet", "--short", "HEAD")&.strip]
+      others.empty? ? found : others
+    end
+
+    # The id of the commit that a name stands for, or nil. Older versions of git
+    # print the `--end-of-options` as well.
+    def commit(ref)
+      output = run("rev-parse", "--verify", "--quiet", "--end-of-options", "#{ref}^{commit}")
+      output && output.lines.last.strip
+    end
 
     # A file as it stood at `commit`, or nil.
     def file(commit, path) = run("show", "#{commit}:./#{path}")
 
-    def repository? = !run("rev-parse", "--git-dir").nil?
+    def repository?
+      _output, error, status = Open3.capture3(ENVIRONMENT, "git", "-C", @root, "rev-parse", "--git-dir")
+      return true if status.success?
+      return false if error.include?("not a git repository")
+
+      raise Error, "git cannot read #{@root}: #{error.strip.delete_prefix('fatal: ')}"
+    end
 
     # Where this work started: the merge base of `ref` and HEAD. A commit
     # someone else has since pushed to `ref` is not part of this change.
     def base(ref)
       raise Error, "not a git repository: #{@root}" unless repository?
 
-      commit = run("rev-parse", "--verify", "--quiet", "--end-of-options", "#{ref}^{commit}")
+      commit = commit(ref)
       raise Error, "cannot resolve #{ref.inspect} to a commit" unless commit
 
-      sha = commit.lines.last.strip
-      (run("merge-base", sha, "HEAD") || sha).strip
+      run("merge-base", commit, "HEAD")&.strip ||
+        raise(Error, "this work and #{ref.inspect} have no commit in common: fetch the full history " \
+                     "(`fetch-depth: 0` in GitHub Actions)")
     end
 
     def folder?(commit, path) = !run!("ls-tree", commit, "--", path).empty?

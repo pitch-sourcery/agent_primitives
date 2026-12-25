@@ -14,10 +14,12 @@ module SpecGuard
                  .reject { |clause, paths| paths == clause.evaluations }
     end
 
-    # The order already in the doc, then new files by name.
+    # The order already in the doc, then new files by name. The tags in a file that
+    # is not valid Ruby cannot all be seen, so it keeps its place.
     def files(clause)
       tagged = proofs(clause).map(&:path).uniq.sort
-      (clause.evaluations & tagged) | tagged
+      broken = clause.evaluations.select { |path| @suite.file(path)&.valid? == false }
+      (clause.evaluations & (tagged | broken)) | tagged
     end
 
     # What is missing before the capability is built, one line for each: a proof

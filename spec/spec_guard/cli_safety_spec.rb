@@ -106,6 +106,96 @@ RSpec.describe SpecGuard::CLI do
     expect(run("reword", "orders#I1", "Weaker.")).to match([2, /already agreed/])
   end
 
+  it "keeps a clause from being reworded after a squash merge" do
+    git "checkout", "-q", "-b", "first"
+    run! "add", "orders", "A third promise."
+    commit
+    git "checkout", "-q", "-b", "second"
+    git "checkout", "-q", "main"
+    git "merge", "-q", "--squash", "first"
+    commit
+    git "checkout", "-q", "second"
+    run! "add", "orders", "A fourth promise."
+
+    expect(run("reword", "orders#I3", "Weaker.")).to match([2, /already agreed/])
+    expect(run("reword", "orders#I4", "A better fourth promise.").first).to eq(0)
+  end
+
+  it "lets a clause be reworded when another one took its id on the main branch" do
+    git "checkout", "-q", "-b", "mine"
+    run! "add", "orders", "My promise."
+    commit
+    git "checkout", "-q", "main"
+    run! "add", "orders", "Their promise."
+    commit
+    git "checkout", "-q", "mine"
+
+    expect(run("reword", "orders#I3", "My better promise.").first).to eq(0)
+  end
+
+  it "looks at every main branch, as one can be out of date" do
+    run! "add", "orders", "A third promise."
+    commit
+    git "update-ref", "refs/remotes/origin/main", "main"
+    git "update-ref", "refs/remotes/origin/master", "main~1"
+    git "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master"
+    git "checkout", "-q", "-b", "work"
+
+    expect(run("reword", "orders#I3", "Weaker.")).to match([2, /already agreed/])
+  end
+
+  it "lets a clause be reworded before the first commit" do
+    FileUtils.rm_rf(File.join(app, ".git"))
+    init_repository
+
+    expect(run("reword", "orders#I1", "Better.").first).to eq(0)
+  end
+
+  it "asks for the full history when there is no commit in common" do
+    git "checkout", "-q", "--orphan", "apart"
+    commit "apart"
+
+    expect(run("diff", "--base", "main")).to match([2, /have no commit in common: fetch the full history/])
+  end
+
+  it "reports a clause of a deprecated capability that was reworded by hand" do
+    run! "status", "orders", "deprecated"
+    commit
+    change path, "A buyer can cancel.", "A buyer can sometimes cancel."
+
+    expect(run!("diff")).to include("intent/rewritten")
+  end
+
+  it "keeps a proof whose file is not valid Ruby for now" do
+    change spec, /\bend\b/, ""
+
+    expect(run!("sync")).to include("matches the tags")
+    expect(read(path)).to include("- #{spec}")
+  end
+
+  it "goes on to the next doc after one that it cannot edit" do
+    write "docs/capabilities/a.md", <<~MARKDOWN
+      ---
+      { capability: a, name: A, status: built, intent: [{ id: I1, clause: One., evaluations: [spec/a_spec.rb] }] }
+      ---
+    MARKDOWN
+    write "spec/b_spec.rb", 'RSpec.describe("B") { it("b", guard: "orders#I2") { expect(1).to eq(1) } }'
+    write "spec/c_spec.rb", 'RSpec.describe("C") { it("c", guard: "a#I1") { expect(1).to eq(1) } }'
+
+    expect(run!("sync")).to include("docs/capabilities/a.md was left alone")
+    expect(read(path)).to include("- spec/b_spec.rb")
+  end
+
+  it "lists a planned case to delete, not to tag, when its clause goes" do
+    run! "status", "orders", "amending"
+    run! "supersede", "orders#I1", "A stricter limit."
+    run! "plan", "orders#I3", spec, "refuses more"
+    output = run!("remove", "orders#I3")
+
+    expect(output).to include("Delete each case that was planned for it:").and include("refuses more")
+    expect(output).not_to include("spec_guard tag")
+  end
+
   it "says so when it cannot tell what is merged" do
     git "branch", "-m", "develop"
 

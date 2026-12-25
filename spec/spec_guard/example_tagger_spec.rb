@@ -84,4 +84,52 @@ RSpec.describe SpecGuard::ExampleTagger do
     expect(status).to be_success, output
     expect(output).to include("1 example, 0 failures")
   end
+
+  describe "an example that already proves a clause" do
+    before do
+      capability "orders", <<~MARKDOWN
+        ---
+        capability: orders
+        name: Orders
+        status: built
+        intent:
+          - id: I1
+            clause: One.
+          - id: I2
+            clause: Two.
+        ---
+      MARKDOWN
+      write "spec/a_spec.rb", 'RSpec.describe("A") { it("a", :js, guard: "orders#I1") { expect(1).to eq(1) } }'
+    end
+
+    it "keeps that clause" do
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "orders#I2").first).to eq(0)
+      expect(read("spec/a_spec.rb")).to include("%w[orders#I1 orders#I2]")
+    end
+
+    it "moves to the other clause with --replace" do
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "orders#I2", "--replace").first).to eq(0)
+      expect(read("spec/a_spec.rb")).to include('it("a", :js, guard: "orders#I2")')
+    end
+
+    it "needs a clause with --replace" do
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "--replace")).to match([2, "", /needs the clause/])
+    end
+  end
+
+  %w[opts OPTIONS Shared::OPTIONS options.merge(js:true)].each do |argument|
+    it "refuses an example whose last argument is `#{argument}`, which may be its options" do
+      body = "RSpec.describe('A') { it('a', #{argument}) { expect(1).to eq(1) } }"
+      write "spec/a_spec.rb", body
+
+      expect(spec_guard("tag", "spec/a_spec.rb:1")).to match([2, "", /may hold the options/])
+      expect(read("spec/a_spec.rb")).to eq(body)
+    end
+  end
+
+  it "tags a group that is about a class" do
+    write "spec/a_spec.rb", "RSpec.describe('A', Admin::Order) { it('a') { expect(1).to eq(1) } }"
+
+    expect(spec_guard("tag", "spec/a_spec.rb:1").first).to eq(0)
+  end
 end

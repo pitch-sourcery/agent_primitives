@@ -10,7 +10,7 @@ module SpecGuard
       UNKNOWN_RANK = -1
 
       # From here on people rely on the wording of a clause.
-      AGREED = %w[planned built amending].freeze
+      AGREED = %w[planned built amending deprecated].freeze
 
       def initialize(before, after)
         @before = before

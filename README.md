@@ -155,7 +155,17 @@ cancellations (planned)
 
 When the work is done, run `spec_guard status cancellations built`. It refuses while a clause has no proof, a case is empty or skipped, or `check` would fail for any other reason. After that, `check` holds the doc to it.
 
-To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped. "Merged" means on your main branch: `origin/HEAD`, `main` or `master`.
+To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped. "Merged" means on a main branch, which is one named `main` or `master`, here or on `origin`.
+
+### When two branches add a clause
+
+Both get the same id, so the doc conflicts when the second one merges. Keep the doc from the main branch and `add` your own clause again. It gets a new id. Then move each example of yours to that id, before you run `sync`:
+
+```bash
+bundle exec spec_guard tag spec/models/order_spec.rb:12 'orders#I3' --replace
+```
+
+Without `--replace`, the example would still count as proof of the other branch's clause.
 
 | Status | Means | A clause with no proof |
 | --- | --- | --- |
@@ -220,6 +230,7 @@ The gem does not need any of this. The [`examples`](examples) folder has a start
 - [`claude_code/settings.json`](examples/claude_code/settings.json) stops Claude Code from editing the capability docs by hand, so that it has to use the commands. Change the path if you change `docs`. A script can still get round it; `diff` reports what matters if one does.
 
 ```bash
+mkdir -p .claude/skills
 cp -r "$(bundle show spec_guard)/examples/skills/." .claude/skills
 ```
 

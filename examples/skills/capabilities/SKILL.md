@@ -73,7 +73,16 @@ spec_guard sync
 - **Expected in planned work** (`intent/deactivated`, `proof/changed`, `setup/changed`, `evaluation/moved`, `status/closed-out`): check it against what was asked, and report it.
 - **`setup/…`** is about a `let`, a hook or a helper that guarded examples in the same file use. Check that each of them can still fail for the same reason. A change in another file is not reported, so read those yourself.
 - **`spec/invalid`:** the file is not valid Ruby. Fix it and run `diff` again.
-- **`doc/unreadable`:** the file was edited by hand, or a merge kept both sides of a clause. Restore it from git and make the change with a command. If the fault was in the earlier revision, compare the clauses yourself.
+- **`doc/unreadable`:** the file was edited by hand, or a merge kept both sides of a clause. Restore it from git and make the change with a command. After a merge, follow "Merging" below. If the fault was in the earlier revision, compare the clauses yourself.
+
+## Merging
+
+Two branches that add a clause to one doc both take the next id. When they conflict:
+
+1. Keep the doc from the main branch, whole.
+2. Run `spec_guard add` again for each clause of yours. It gets a new id.
+3. Move each example of yours to the new id: `spec_guard tag spec/models/order_spec.rb:12 'orders#I3' --replace`. Without `--replace` it still counts as proof of the other branch's clause, and nothing will report that.
+4. Only then run `spec_guard sync` and `spec_guard check`.
 
 ## Status
 

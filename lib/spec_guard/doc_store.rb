@@ -28,13 +28,20 @@ module SpecGuard
       fault = result.findings.first&.message || side_effect(@project.capability(name), result, document.touched)
       raise Error, "#{path(name)} was not changed, so make this edit by hand: #{fault}" if fault
 
-      file = @project.path(path(name))
-      return unless File.exist?(file)
-      raise Error, "#{path(name)} is there already, and is not a capability doc" if @project.capability(name).nil?
-      raise Error, "#{path(name)} is read-only" unless File.writable?(file)
+      ensure_writable!(name)
     end
 
     private
+
+    def ensure_writable!(name)
+      file = @project.path(path(name))
+      if File.exist?(file) && @project.capability(name).nil?
+        raise Error, "#{path(name)} is there already, and is not a capability doc"
+      end
+
+      locked = [File.dirname(file), file].find { |place| File.exist?(place) && !File.writable?(place) }
+      raise Error, "#{locked.delete_prefix("#{@project.root}/")} is read-only" if locked
+    end
 
     def path(name) = File.join(@project.config.docs, "#{name}.md")
 

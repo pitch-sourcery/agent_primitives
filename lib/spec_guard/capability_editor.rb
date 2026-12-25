@@ -83,7 +83,7 @@ module SpecGuard
         document.set_clause(clause.id, "superseded_on", @today)
         document.add_history(entry("amended: #{clause.id} superseded by #{id}", why))
       end
-      ["#{reference} is superseded by #{capability.name}##{id}", *retag(reference, "#{capability.name}##{id}")]
+      ["#{reference} is superseded by #{capability.name}##{id}", *retag(proofs(reference), "#{capability.name}##{id}")]
     end
 
     # Withdraws a clause, and keeps it on record.
@@ -135,6 +135,8 @@ module SpecGuard
       edit(capability) { |document| write_evaluations(document, changes) } if changes.any?
       evaluations.describe(changes) +
         lost.keys.map { |clause| "#{capability.reference(clause)}: no example is tagged, so its list was left alone" }
+    rescue Error => e
+      ["#{capability.path} was left alone: #{e.message}"]
     end
 
     def evaluations(capability) = Evaluations.new(@project.suite, capability)
@@ -206,13 +208,16 @@ module SpecGuard
     end
 
     def after_removal(reference, names)
-      names.map { |name| "#{name} is active again" } +
-        (names.one? ? retag(reference, names.first) : leftover(reference))
+      active = names.map { |name| "#{name} is active again" }
+      return active + leftover(reference) unless names.one?
+
+      planned, written = proofs(reference).partition(&:unwritten?)
+      active + retag(written, names.first) + list("Delete each case that was planned for it:", planned)
     end
 
     # Tagging comes first, because it does not move any lines.
-    def retag(reference, replacement)
-      commands = @project.suite.proofs[reference].map do |example|
+    def retag(examples, replacement)
+      commands = examples.map do |example|
         "  spec_guard tag #{Shellwords.escape("#{example.path}:#{example.line}")} '#{replacement}'"
       end
       return [] if commands.empty?
@@ -221,11 +226,16 @@ module SpecGuard
     end
 
     def leftover(reference)
-      proofs = @project.suite.proofs[reference]
-      return [] if proofs.empty?
+      list("Take the tag off each example that proved it, and delete the example if it proves nothing else:",
+           proofs(reference))
+    end
 
-      ["Take the tag off each example that proved it, and delete the example if it proves nothing else:",
-       *proofs.map { |example| "  #{example.path}:#{example.line}  #{example.title}" }]
+    def proofs(reference) = @project.suite.proofs[reference]
+
+    def list(heading, examples)
+      return [] if examples.empty?
+
+      [heading, *examples.map { |example| "  #{example.path}:#{example.line}  #{example.title}" }]
     end
 
     def document(capability) = @store.open(capability)

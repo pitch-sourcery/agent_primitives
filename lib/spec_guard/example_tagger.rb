@@ -3,25 +3,39 @@
 module SpecGuard
   # Writes a tag into a spec file, on the example at a given line.
   class ExampleTagger
+    # Arguments that show what they are.
+    WRITTEN = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
+               Prism::HashNode, Prism::KeywordHashNode].freeze
+
+    CLASS = /\A(?:::)?(?:[A-Z]\w*::)*[A-Z]\w*[a-z]\w*\z/
+
     def initialize(project)
       @project = project
     end
 
-    # Without a reference, guards the example or group with `guard: true`.
-    def tag(path, line, reference = nil)
-      file = suite.file(path)
-      raise Error, "#{path} does not exist" if file.nil?
-      raise Error, "#{path} is not one of the specs: they end in _spec.rb, in #{specs}/" unless suite.include?(path)
-      raise Error, "#{path} is not valid Ruby" unless file.valid?
+    # Without a reference, guards the example or group with `guard: true`. With
+    # `replace`, the example no longer proves any other clause.
+    def tag(path, line, reference = nil, replace: false)
+      raise Error, "--replace needs the clause that takes the place of the others" if replace && reference.nil?
       raise Error, "#{reference} is not an active clause" if reference && !@project.active?(reference)
 
-      call = find(file, line, reference)
+      @replace = replace
+      call = find(file(path), line, reference)
       source = File.read(@project.path(path), encoding: "UTF-8")
       save(path, reference ? link(source, call, reference) : guard(source, call))
       ["#{path}:#{call.line} is tagged #{reference || 'guard: true'}"]
     end
 
     private
+
+    def file(path)
+      file = suite.file(path)
+      raise Error, "#{path} does not exist" if file.nil?
+      raise Error, "#{path} is not one of the specs: they end in _spec.rb, in #{specs}/" unless suite.include?(path)
+      raise Error, "#{path} is not valid Ruby" unless file.valid?
+
+      file
+    end
 
     # The example around the line, or the group that opens on it. Only a plain
     # guard can go on a group.
@@ -68,7 +82,7 @@ module SpecGuard
     end
 
     def names(call, reference)
-      names = active_names(call) | [reference.to_s]
+      names = (@replace ? [] : active_names(call)) | [reference.to_s]
       names.one? ? "\"#{names.first}\"" : "%w[#{names.join(' ')}]"
     end
 
@@ -99,11 +113,22 @@ module SpecGuard
     # RSpec reads only the last argument as options, so with braces it goes inside.
     def add_option(source, arguments, tag)
       last = arguments.arguments.last
+      if hidden_options?(arguments.arguments)
+        raise Error, "`#{last.slice}` may hold the options of this example: write the tag by hand"
+      end
+
       braces = last.is_a?(Prism::HashNode) && arguments.arguments.size > 1
       return replace(source, arguments.location.end_offset, 0, ", #{tag}") unless braces
       return replace(source, last.opening_loc.end_offset, 0, " #{tag} ") if last.elements.empty?
 
       replace(source, last.elements.last.location.end_offset, 0, ", #{tag}")
+    end
+
+    # A variable, a method or a constant that is not a class. RSpec would no longer
+    # read it as the options once a tag comes after it.
+    def hidden_options?(arguments)
+      last = arguments.drop(1).last
+      !last.nil? && !WRITTEN.include?(last.class) && !CLASS.match?(last.slice)
     end
 
     def replace(source, offset, length, text) = source.dup.tap { |copy| copy.bytesplice(offset, length, text) }
