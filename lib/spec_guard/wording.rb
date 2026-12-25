@@ -9,6 +9,8 @@ module SpecGuard
 
     def count(number, noun, plural = "#{noun}s") = "#{number} #{number == 1 ? noun : plural}"
 
+    def list(words) = words.size < 2 ? words.join : "#{words[..-2].join(', ')} and #{words.last}"
+
     def one_line(text) = text.to_s.split(/[[:space:]\u0085]+/).reject(&:empty?).join(" ")
 
     def excerpt(text)

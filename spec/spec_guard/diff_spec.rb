@@ -457,6 +457,33 @@ RSpec.describe SpecGuard::Diff do
   end
 
   # No capability doc anywhere: the simplest way to use the gem.
+  describe "an example that proves several clauses" do
+    let(:path) { "spec/linked_spec.rb" }
+    let(:linked) { 'it("ships", intent: %w[orders#I2 orders#I1]) { expect(1).to eq(1) }' }
+
+    def edit(to)
+      init_repository
+      clauses = %w[I1 I2].map { |id| "  - {id: #{id}, clause: Ships., evaluations: [#{path}]}\n" }.join
+      capability "orders", "---\nstatus: built\nintent:\n#{clauses}---\n# Orders\n\n## History\n\n- 2026-08-07 — x.\n"
+      write path, "RSpec.describe(1) do\n#{linked}\nend\n"
+      commit
+      write path, "RSpec.describe(1) do\n#{to}\nend\n"
+      diff.findings.select { |finding| finding.path == path }.map(&:message)
+    end
+
+    it "is reported once when it changes, with each clause" do
+      expect(edit(linked.sub("eq(1)", "eq(2)"))).to match([/\A“ships”, which proves orders#I2 and orders#I1, changed/])
+    end
+
+    it "is reported once when it is gone" do
+      expect(edit("")).to match([/\A“ships”, which proves orders#I2 and orders#I1, is gone/])
+    end
+
+    it "names only the clause whose tag it lost" do
+      expect(edit(linked.sub("orders#I2 ", ""))).to match([/\A“ships”, which proves orders#I2, .*lost its tag/])
+    end
+  end
+
   describe "an example guarded with `guard: true`" do
     def guarded(body = "expect(order).to be_refused", options: ", guard: true", name: "refuses an overdraft")
       <<~SPEC

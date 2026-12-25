@@ -41,15 +41,22 @@ module SpecGuard
       # Guarded with `guard: true`, or with a clause that is not written in any doc.
       def unlinked?(example) = example.references.none? { |name| @project.clause(name) || @earlier.clause(name) }
 
-      # Examples that prove a clause, compared file by file. Proof of a clause
-      # that is no longer active is no longer owed.
+      # Examples that prove a clause. One that proves several is reported once, with
+      # each clause that the change matters to.
       def linked
+        clauses = proof_pairs.group_by(&:first).transform_values { |found| found.map(&:last) }
+        compare(clauses.keys) do |old, new|
+          "“#{Wording.excerpt(old.title)}”, which proves #{Wording.list(old.references & clauses[[old, new]])},"
+        end
+      end
+
+      # Each such example with what became of it, for each clause. Proof of a clause
+      # that is no longer active is no longer owed.
+      def proof_pairs
         @before.proofs.select { |reference, _| @project.active?(reference) }.flat_map do |reference, examples|
           now = @after.proofs[reference].group_by(&:path)
           changed(examples).flat_map do |path, was|
-            compare(Matching.in_order(was, now.fetch(path, []))) do |old|
-              "“#{Wording.excerpt(old.title)}”, which proves #{reference},"
-            end
+            Matching.in_order(was, now.fetch(path, [])).map { |pair| [pair, reference] }
           end
         end
       end
@@ -100,7 +107,7 @@ module SpecGuard
 
       def compare(pairs)
         @pairs.concat(pairs)
-        pairs.filter_map { |old, new| describe(old, new, yield(old)) }
+        pairs.filter_map { |old, new| describe(old, new, yield(old, new)) }
       end
 
       def describe(old, new, subject)
