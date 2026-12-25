@@ -187,10 +187,13 @@ module SpecGuard
 
     def node_block_skips?
       case @node
-      when Prism::CallNode then RspecCall.skip_statement?(@node.block)
+      when Prism::CallNode then hook == "each" ? empty?(@node.receiver) : RspecCall.skip_statement?(@node.block)
       when Prism::IfNode, Prism::UnlessNode then AssertionCounter.never?(@node)
       else false
       end
     end
+
+    # `[].each`, which runs the examples inside it for nothing.
+    def empty?(receiver) = receiver.is_a?(Prism::ArrayNode) && receiver.elements.empty?
   end
 end

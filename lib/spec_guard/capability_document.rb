@@ -11,49 +11,62 @@ module SpecGuard
       new("---\nstatus: #{status}\nintent:\n---\n# #{title}\n\n## History\n")
     end
 
+    # The ids and keys that were edited. The rest must read as it did.
+    attr_reader :touched
+
     def initialize(source)
       @source = source
+      @touched = []
     end
 
     def to_s = @source
 
     # Sets a key of the frontmatter, or removes it when the value is nil.
     def set(key, value)
+      @touched << key
       write(frontmatter, key, value, after: "status")
     end
 
     # Sets a key of one clause, or removes it when the value is nil.
     def set_clause(id, key, value)
+      @touched << id
       write(find_clause(id), key, value)
     end
 
     def add_clause(id, text)
-      lines = ["  - id: #{id}", "    clause: #{scalar(text)}"]
-      if clauses.any?
-        margin = " " * (clauses.last.start_column - 2)
-        lines = lines.map { |line| margin + line.delete_prefix("  ") }
-        splice(last_line(clauses.last) + 1, 0, lines)
-      else
-        key, = pair(frontmatter, "intent")
-        splice(key.start_line, 1, ["intent:", *lines])
-      end
+      @touched << id
+      return add_first_clause(id, text) if clauses.empty?
+
+      last = clauses.last
+      splice(last_line(last) + 1, 0,
+             ["#{opening(last)}id: #{id}", "#{' ' * last.start_column}clause: #{scalar(text)}"])
     end
 
     def remove_clause(id)
-      node = find_clause(id)
-      splice(node.start_line, last_line(node) - node.start_line + 1, [])
+      @touched << id
+      cut(find_clause(id))
     end
 
     def add_history(entry)
       lines = @source.lines(chomp: true)
       heading = lines.index { |line| Capability::HISTORY_HEADING.match?(line) }
-      heading ||= lines.push("", "## History").size - 1
-      last = last_entry(lines, heading)
-      lines.insert(last + 1, *("" if last == heading), "- #{entry}")
-      join(lines)
+      if heading.nil?
+        insert(lines.size, ["", "## History", "", "- #{entry}"])
+      else
+        last = last_entry(lines, heading)
+        insert(last + 1, [*("" if last == heading), "- #{entry}"])
+      end
     end
 
     private
+
+    def add_first_clause(id, text)
+      key, = pair(frontmatter, "intent")
+      splice(key.start_line, 1, ["intent:", "  - id: #{id}", "    clause: #{scalar(text)}"])
+    end
+
+    # What stands before the first key of a list item, such as `  - `.
+    def opening(node) = @source.lines[node.start_line + 1][0, node.start_column]
 
     # The last line of the section that is not blank, or the heading itself.
     def last_entry(lines, heading)
@@ -85,14 +98,34 @@ module SpecGuard
 
     def write(mapping, key, value, after: nil)
       name, current = pair(mapping, key)
-      return if name.nil? && value.nil?
-
-      new_lines = value.nil? ? [] : render(key, value, " " * mapping.start_column)
-      return splice(name.start_line, last_line(current, name) - name.start_line + 1, new_lines) if name
+      lines = value.nil? ? [] : render(key, value, " " * mapping.start_column)
+      return replace(name, current, value, lines) if name
+      return if value.nil?
 
       anchor, last = pair(mapping, after) || pairs(mapping).last
-      splice(last_line(last, anchor) + 1, 0, new_lines)
+      splice(last_line(last, anchor) + 1, 0, lines)
     end
+
+    def replace(name, current, value, lines)
+      return write_list(current, value) if lines.size > 1 && list?(current)
+
+      # The first key of a clause shares its line with the `- ` of the list.
+      lines[0] = opening(name) + lines[0].lstrip if lines.any?
+      splice(name.start_line, last_line(current, name) - name.start_line + 1, lines)
+    end
+
+    def list?(node) = node.is_a?(Psych::Nodes::Sequence) && block?(node) && node.children.all?(Psych::Nodes::Scalar)
+
+    # Takes out and adds only what differs, so that comments between the items stay.
+    def write_list(node, value)
+      items = node.children
+      kept = items.uniq(&:value).select { |item| value.include?(item.value) }
+      added = (value - kept.map(&:value)).map { |item| opening(items.first) + scalar(item) }
+      splice(last_line(items.last) + 1, 0, added)
+      (items - kept).reverse_each { |item| cut(item) }
+    end
+
+    def cut(node) = splice(node.start_line, last_line(node) - node.start_line + 1, [])
 
     def pair(mapping, key) = pairs(mapping).find { |name, _| name.value == key }
 
@@ -103,7 +136,11 @@ module SpecGuard
       ["#{margin}#{key}: #{scalar(value)}"]
     end
 
-    def scalar(text) = YAML.dump(text, line_width: -1).delete_prefix("--- ").chomp
+    # Psych escapes emoji, which YAML does not ask for.
+    def scalar(text)
+      YAML.dump(text, line_width: -1).delete_prefix("--- ").chomp
+          .gsub(/\\\\|\\U(\h{8})/) { |match| Regexp.last_match[1] ? [Regexp.last_match[1].hex].pack("U") : match }
+    end
 
     # The last line a node takes up. Psych ends a block node on the line after it.
     def last_line(node, key = node)
@@ -120,15 +157,15 @@ module SpecGuard
     end
 
     # `at` counts from the first line of YAML, so 0 is line 2 of the file.
-    def splice(at, length, new_lines)
-      lines = @source.lines(chomp: true)
-      lines[at + 1, length] = new_lines
-      join(lines)
-    end
+    def splice(at, length, new_lines) = insert(at + 1, new_lines, length)
 
-    def join(lines)
-      newline = @source.include?("\r\n") ? "\r\n" : "\n"
-      @source = lines.map { |line| line + newline }.join
+    # Each line keeps its own ending, and a new one gets that of the first line.
+    def insert(at, new_lines, length = 0)
+      lines = @source.lines
+      newline = lines.first.end_with?("\r\n") ? "\r\n" : "\n"
+      lines[-1] += newline unless lines.last.end_with?("\n")
+      lines[at, length] = new_lines.map { |line| line + newline }
+      @source = lines.join
     end
   end
 end

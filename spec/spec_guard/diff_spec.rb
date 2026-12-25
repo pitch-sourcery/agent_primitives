@@ -182,10 +182,8 @@ RSpec.describe SpecGuard::Diff do
       expect(codes).to be_empty
     end
 
-    # The discharge exists for the human who amended deliberately and wrote it
-    # down; an agent reaching for it to quiet its own notice is the misuse the
-    # skills warn about.
-    it "is discharged by a new history entry naming the clause" do
+    # Anyone who edits the clause can write the entry as well.
+    it "still notices it when a new history entry names the clause" do
       committed_baseline
       rewrite_capability(
         intent: <<~YAML,
@@ -198,7 +196,25 @@ RSpec.describe SpecGuard::Diff do
                   "2026-09-01 — amended: I1 narrowed to signed-in readers."]
       )
 
-      expect(codes).to be_empty
+      expect(codes).to eq(["intent/rewritten"])
+    end
+
+    it "keeps the commands from rewording a promise that is merged, whatever its status is now" do
+      committed_baseline
+      spec_guard("status", "comment_threads", "shaping")
+
+      expect(spec_guard("reword", "comment_threads#I1", "Nobody can reply."))
+        .to match([2, "", /already agreed/])
+    end
+
+    it "notices new words in a clause that is no longer active" do
+      committed_baseline
+      spec_guard("supersede", "comment_threads#I1", "Only members can reply.")
+      commit
+      path = "docs/capabilities/comment_threads.md"
+      write path, read(path).sub("A reader can", "Nobody can")
+
+      expect(codes).to eq(["intent/rewritten"])
     end
 
     it "notices a clause deleted outright" do
@@ -705,6 +721,18 @@ RSpec.describe SpecGuard::Diff do
     end
   end
 
+  it "compares every line of a history entry, however it is wrapped" do
+    committed_baseline
+    path = "docs/capabilities/comment_threads.md"
+    write path, "#{read(path)}- 2026-08-08 — history: one\n  two three.\n"
+    commit
+
+    write path, read(path).sub("one\n  two", "one two\n ")
+    expect(codes).to be_empty
+    write path, read(path).sub("three", "four")
+    expect(codes).to eq(["history/rewritten"])
+  end
+
   describe "the comparison point" do
     it "compares against the merge base, not the tip of the base branch" do
       committed_baseline
@@ -777,12 +805,22 @@ RSpec.describe SpecGuard::Diff do
       expect(message_for("proof/removed")).to include("is no longer watched: `specs:` is now other")
     end
 
+    it "follows a spec file that is a symbolic link" do
+      write "shared/order.rb", body
+      File.symlink("../shared/order.rb", File.join(app, "spec/linked_spec.rb"))
+      commit
+      write "shared/order.rb", body.sub("eq(1)", "eq(2)")
+
+      expect(diff.findings.map { |finding| [finding.path, finding.code] })
+        .to eq([["spec/linked_spec.rb", "proof/changed"]])
+    end
+
     it "refuses a folder that is a symbolic link" do
       FileUtils.mv(File.join(app, "spec"), File.join(app, "real"))
       File.symlink("real", File.join(app, "spec"))
       commit
 
-      expect(spec_guard("diff")).to match([2, "", /spec is a symbolic link/])
+      expect(spec_guard("diff")).to match([2, "", /spec is behind a symbolic link/])
     end
 
     it "warns that a file it compared is not valid Ruby" do

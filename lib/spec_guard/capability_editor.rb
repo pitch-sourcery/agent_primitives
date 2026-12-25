@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 
 require "date"
-require "fileutils"
-require_relative "capability_document"
+require_relative "doc_store"
 
 module SpecGuard
-  # The commands that write capability docs. Each one saves the doc only if the
-  # result can still be read, and returns the lines to print.
+  # The commands that write capability docs. Each one returns the lines to print.
   class CapabilityEditor
     NAME = /\A#{Reference::CAPABILITY}\z/
     DROPPED = /\bdropped: (#{Reference::CLAUSE_ID})\b/
@@ -14,6 +12,7 @@ module SpecGuard
     def initialize(project, today: Date.today)
       @project = project
       @today = today
+      @store = DocStore.new(project)
     end
 
     # Adds a clause, and the doc itself when this is its first.
@@ -27,7 +26,7 @@ module SpecGuard
       id = next_id(capability)
       document.add_clause(id, sentence(text))
       document.add_history(entry("added: #{id}", why))
-      save(name, document)
+      @store.save(name, document)
       ["#{name}##{id}  #{sentence(text)}", "Tag the example that proves it: #{@project.config.tag}: \"#{name}##{id}\""]
     end
 
@@ -40,9 +39,10 @@ module SpecGuard
       end
 
       document = document(capability)
-      ExamplePlanner.new(@project).plan(path, reference, sentence(description))
       document.set_clause(clause.id, "evaluations", clause.evaluations | [path])
-      save(capability.name, document)
+      @store.verify(capability.name, document)
+      ExamplePlanner.new(@project).plan(path, reference, sentence(description))
+      @store.save(capability.name, document)
       ["#{reference} will be proven by #{path}: #{sentence(description)}"]
     end
 
@@ -101,16 +101,17 @@ module SpecGuard
     def status(name, status, plan: nil, why: nil)
       capability = find(name)
       check_status(status, plan)
-      ensure_built!(capability) if status == "built"
-      changes = status == "built" ? evaluations(capability).changes : {}
-      edit(capability) do |document|
-        write_evaluations(document, changes)
-        document.set("plan", (plan if status == "amending"))
-        document.set("status", status)
-        reason = [status, plan || capability.plan].compact.join(": ")
-        document.add_history(entry(reason, why)) unless [status, plan] == [capability.status, capability.plan]
-      end
-      [*evaluations(capability).describe(changes), "#{name} is #{status}"]
+      plan ||= capability.plan if status == "amending"
+      changes = status == "built" ? built_changes(capability) : {}
+      document = document(capability)
+      write_evaluations(document, changes)
+      document.set("plan", (plan if status == "amending"))
+      document.set("status", status)
+      reason = [status, plan || capability.plan].compact.join(": ")
+      document.add_history(entry(reason, why)) unless recorded?(capability, status, plan, why)
+      warnings = status == "built" ? inspect_built(document, capability) : []
+      @store.save(name, document)
+      [*evaluations(capability).describe(changes), *warnings, "#{name} is #{status}"]
     end
 
     # Adds an entry for what no other command records, such as a rejected option.
@@ -130,6 +131,9 @@ module SpecGuard
     private
 
     def sync_one(capability)
+      fault = capability.findings.first
+      return ["#{capability.path}:#{fault.line} was left alone: #{fault.message}"] if fault
+
       evaluations = evaluations(capability)
       lost, changes = evaluations.changes.partition { |_, paths| paths.empty? }.map(&:to_h)
       edit(capability) { |document| write_evaluations(document, changes) } if changes.any?
@@ -143,9 +147,29 @@ module SpecGuard
       changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths) }
     end
 
-    def ensure_built!(capability)
-      owed = evaluations(capability).owed
-      raise Error, ["#{capability.name} is not built yet:", *owed].join("\n  ") if owed.any?
+    # What `built` would write in the `evaluations:` lists.
+    def built_changes(capability)
+      evaluations(capability).tap { |evaluations| refuse_built(capability, evaluations.owed) }.changes
+    end
+
+    # Asks what `check` would say. Its warnings do not stand in the way.
+    def inspect_built(document, capability)
+      built = Capability.new(capability.path, document.to_s)
+      errors, warnings = Check.new(@project).doc(built).partition(&:error?).map do |findings|
+        findings.map { |finding| "#{finding.path}:#{finding.line}  #{finding.message}" }
+      end
+      refuse_built(capability, errors)
+      warnings
+    end
+
+    def refuse_built(capability, reasons)
+      raise Error, ["#{capability.name} is not built yet:", *reasons].join("\n  ") if reasons.any?
+    end
+
+    # Whether the history already says this, so that it is not said twice.
+    def recorded?(capability, status, plan, why)
+      details = [plan, (sentence(why) if why)].compact
+      capability.status == status && details.all? { |text| capability.history.any? { |entry| entry.include?(text) } }
     end
 
     # Makes clauses active again, with the proofs that are still tagged for them.
@@ -184,21 +208,23 @@ module SpecGuard
       [capability, clause]
     end
 
-    # An active clause that is not on the main branch yet, or whose doc is still
-    # being shaped.
+    # An active clause that nobody can rely on yet: the main branch does not have
+    # it, or has it in a doc that is still being shaped.
     def draft(reference, command)
       capability, clause = active(reference)
-      return [capability, clause] if capability.status == "shaping" || unmerged?(capability, clause)
+      return [capability, clause] if unmerged?(capability, clause)
 
-      raise Error, "#{reference} is already agreed: use `spec_guard #{command}`, which keeps the old promise on record"
+      state = Git.new(@project.root).repository? ? "is already agreed" : "may be agreed, as there is no git repository"
+      raise Error, "#{reference} #{state}: use `spec_guard #{command}`, which keeps the old promise on record"
     end
 
     def unmerged?(capability, clause)
       git = Git.new(@project.root)
-      return false unless git.repository?
+      return capability.status == "shaping" unless git.repository?
+      return true if (text = git.mainline_file(capability.path)).nil?
 
-      merged = git.mainline_file(capability.path)
-      merged.nil? || Capability.new(capability.path, merged).clause(clause.id).nil?
+      merged = Capability.new(capability.path, text)
+      merged.status == "shaping" || merged.clause(clause.id).nil?
     end
 
     # Ids are never reused, so a superseded or dropped clause still counts.
@@ -233,22 +259,8 @@ module SpecGuard
        *proofs.map { |example| "  #{example.path}:#{example.line}  #{example.title}" }]
     end
 
-    def document(capability)
-      fault = capability.findings.first
-      raise Error, "#{capability.path}:#{fault.line} must be fixed first: #{fault.message}" if fault
+    def document(capability) = @store.open(capability)
 
-      CapabilityDocument.new(capability.source)
-    end
-
-    def edit(capability, &) = save(capability.name, document(capability).tap(&))
-
-    def save(name, document)
-      path = File.join(@project.config.docs, "#{name}.md")
-      fault = Capability.new(path, document.to_s).findings.first
-      raise Error, "#{path} was not changed, because the result could not be read: #{fault.message}" if fault
-
-      FileUtils.mkdir_p(File.dirname(@project.path(path)))
-      File.write(@project.path(path), document.to_s)
-    end
+    def edit(capability, &) = @store.save(capability.name, document(capability).tap(&))
   end
 end

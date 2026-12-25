@@ -25,6 +25,8 @@ First release as `spec_guard`. It replaces `agent_primitives`, which stopped at 
 - Spec files are parsed, not matched as text. A tag in a comment, a string or another method's arguments no longer counts, and neither does one built by an expression, such as `intent: names.grep(/x/)`.
 - An empty or skipped example no longer proves a clause on a `built` doc. `check` fails, and `status built` refuses.
 - `check` warns when the example that proves a clause has no assertion in its file (`proof/no-assertion`), and fails on a spec file that is not valid Ruby (`spec/invalid`).
+- `diff` reports new words in a clause even when a new history entry names it. An entry used to silence it.
+- `check` also fails when a clause is proven only by an example in a shared group that nothing includes (`proof/unused`).
 - `diff` ignores changes to comments, blank lines, line breaks, indentation and tags. It used to report them as a changed proof.
 
 ### Removed

@@ -64,20 +64,21 @@ module SpecGuard
                "history entry #{quote(entry)} was edited, removed or reordered: correct a wrong entry with a new one")
       end
 
+      # A history entry does not excuse new wording: the notice is where a person
+      # sees both versions.
       def clauses(was, now)
-        discharged = (now.history - was.history).join(" ").scan(/\b#{Reference::CLAUSE_ID}\b/o)
-        was.clauses.flat_map do |old|
-          agreed = AGREED.include?(was.status) && !discharged.include?(old.id)
-          clause(now, old, now.clause(old.id), agreed: agreed)
-        end
+        agreed = AGREED.include?(was.status)
+        was.clauses.flat_map { |old| clause(now, old, now.clause(old.id), agreed: agreed) }
       end
 
-      # `agreed` says whether new wording needs reporting.
       def clause(now, old, new, agreed:)
         return [vanished(now, old)] if new.nil?
-        return old.active? ? [deactivated(now, old, new)] : [] unless new.active?
 
-        [(rewritten(now, old, new) if agreed), evaluations(now, old, new)].compact
+        found = [(rewritten(now, old, new) if agreed)]
+        if new.active? then found << evaluations(now, old, new)
+        elsif old.active? then found << deactivated(now, old, new)
+        end
+        found.compact
       end
 
       def vanished(now, old)
@@ -97,7 +98,7 @@ module SpecGuard
         return if was == is
 
         notice(now.path, new.line, "intent/rewritten",
-               "#{old.id} promises something else under the same id, with no history entry",
+               "#{old.id} promises something else under the same id",
                [Finding::Detail.new(label: "was", text: was), Finding::Detail.new(label: "now", text: is),
                 Finding::Detail.new(text: "to change a promise, use `spec_guard supersede`")])
       end

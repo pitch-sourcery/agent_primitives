@@ -24,6 +24,13 @@ module SpecGuard
                  unwritten: suite.examples.count { |example| example.unwritten? && !example.standalone? })
     end
 
+    # What there is to report about one doc, which need not be saved yet.
+    def doc(capability)
+      tags = suite.tags.select { |tag| tag.reference.capability == capability.name }
+      invalid = suite.findings.select { |finding| tags.any? { |tag| tag.path == finding.path } }
+      invalid + doc_findings(capability) + tags.filter_map { |tag| tag_finding(tag, capability) }
+    end
+
     private
 
     # A green run must mean that something was checked.
@@ -40,7 +47,7 @@ module SpecGuard
 
     def findings
       suite.findings + nested_docs + capabilities.flat_map { |capability| doc_findings(capability) } +
-        suite.tags.filter_map { |tag| tag_finding(tag) }
+        suite.tags.filter_map { |tag| tag_finding(tag, @project.capability(tag.reference.capability)) }
     end
 
     # A tag names a file with no folder in it, so a nested doc could never be
@@ -74,15 +81,15 @@ module SpecGuard
         if plan.nil?
           return unless @project.config.require_plan
 
-          doc(:error, capability, "status/plan-unnamed", "an amending doc names its plan: add `plan: <path>`",
-              capability.line_of(/^status:/))
+          report(:error, capability, "status/plan-unnamed", "an amending doc names its plan: add `plan: <path>`",
+                 capability.line_of(/^status:/))
         elsif !File.file?(@project.path(plan))
-          doc(:warning, capability, "status/plan-missing", "plan #{plan} does not exist",
-              capability.line_of(/^plan:/))
+          report(:warning, capability, "status/plan-missing", "plan #{plan} does not exist",
+                 capability.line_of(/^plan:/))
         end
       elsif plan
-        doc(:error, capability, "status/plan-stale", "`plan:` belongs only on an amending doc",
-            capability.line_of(/^plan:/))
+        report(:error, capability, "status/plan-stale", "`plan:` belongs only on an amending doc",
+               capability.line_of(/^plan:/))
       end
     end
 
@@ -91,20 +98,22 @@ module SpecGuard
     def planned_entry(capability)
       planned = capability.history.grep(PLANNED)
       if capability.status == "planned" && planned.empty?
-        doc(:error, capability, "history/unplanned",
-            "a planned doc has no `planned` history entry: add one with `spec_guard history`", capability.history_line)
+        report(:error, capability, "history/unplanned",
+               "a planned doc has no `planned` history entry: add one with `spec_guard history`",
+               capability.history_line)
       elsif capability.amending? && capability.plan && planned.none? { |entry| entry.include?(capability.plan) }
-        doc(:warning, capability, "history/unplanned", "no `planned` history entry names #{capability.plan} yet",
-            capability.history_line)
+        report(:warning, capability, "history/unplanned", "no `planned` history entry names #{capability.plan} yet",
+               capability.history_line)
       end
     end
 
     def unproven(capability, clause)
       if capability.built?
-        [doc(:error, capability, "clause/unproven",
-             "#{clause.id} has no evaluation: tag the example that proves it, then run `spec_guard sync`", clause.line)]
+        [report(:error, capability, "clause/unproven",
+                "#{clause.id} has no evaluation: tag the example that proves it, then run `spec_guard sync`",
+                clause.line)]
       elsif capability.amending?
-        [doc(:warning, capability, "clause/in-flight", "#{clause.id} has no evaluation yet", clause.line)]
+        [report(:warning, capability, "clause/in-flight", "#{clause.id} has no evaluation yet", clause.line)]
       else
         []
       end
@@ -114,10 +123,11 @@ module SpecGuard
       reference = Reference.new(capability: capability.name, clause_id: clause.id)
       clause.evaluations.filter_map do |path|
         if !File.exist?(@project.path(path))
-          doc(:error, capability, "evaluation/missing-file", "#{clause.id} names #{path}, which does not exist",
-              clause.line)
+          report(:error, capability, "evaluation/missing-file", "#{clause.id} names #{path}, which does not exist",
+                 clause.line)
         elsif !tagged_paths.fetch(reference, []).include?(path)
-          doc(:error, capability, "evaluation/untagged", "#{path} has no example tagged \"#{reference}\"", clause.line)
+          report(:error, capability, "evaluation/untagged", "#{path} has no example tagged \"#{reference}\"",
+                 clause.line)
         end
       end
     end
@@ -129,6 +139,8 @@ module SpecGuard
       suite.proofs[reference].filter_map do |example|
         if example.unwritten? then proof(:error, example, "proof/unwritten", "has no body, so", reference)
         elsif example.skipped? then proof(:error, example, "proof/skipped", "is skipped, so", reference)
+        elsif (group = suite.unused_group(example))
+          proof(:error, example, "proof/unused", "is in the shared group “#{group}” that no spec names, so", reference)
         elsif example.assertions.zero?
           proof(:warning, example, "proof/no-assertion", "has no assertion in this file: confirm that", reference)
         end
@@ -143,9 +155,8 @@ module SpecGuard
 
     def tagged_paths = @tagged_paths ||= suite.tags.group_by(&:reference).transform_values { |tags| tags.map(&:path) }
 
-    def tag_finding(tag)
+    def tag_finding(tag, capability)
       reference = tag.reference
-      capability = @project.capability(reference.capability)
       return unresolved(tag, "no capability doc is named #{reference.capability}.md") if capability.nil?
 
       clause = capability.clause(reference.clause_id)
@@ -167,7 +178,7 @@ module SpecGuard
                   message: "#{tag.reference} does not list this file in `evaluations:`: run `spec_guard sync`")
     end
 
-    def doc(severity, capability, code, message, line)
+    def report(severity, capability, code, message, line)
       Finding.new(severity: severity, path: capability.path, line: line, message: message, code: code)
     end
   end

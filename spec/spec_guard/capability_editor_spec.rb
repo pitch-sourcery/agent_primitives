@@ -224,6 +224,24 @@ RSpec.describe SpecGuard::CapabilityEditor do
       expect(SpecGuard::Check.new(project).call.findings).to be_empty
     end
 
+    it "refuses to call a doc built when `check` would fail" do
+      orders(status: "amending")
+      write "spec/requests/orders_spec.rb", "it(\"cancels\", guard: \"orders#I2\") { expect(1).to eq(1 }"
+
+      expect { editor.status("orders", "built") }.to raise_error(SpecGuard::Error, /orders_spec.rb:1  this file is not/)
+    end
+
+    it "keeps the plan of an amending doc, and passes on what `check` would warn about" do
+      orders
+      write "docs/plans/a.md", "# Plan\n"
+      write "spec/requests/orders_spec.rb", 'it("cancels", guard: "orders#I2") { cancels }'
+      editor.status("orders", "amending", plan: "docs/plans/a.md")
+      editor.status("orders", "amending")
+
+      expect(project.capability("orders").plan).to eq("docs/plans/a.md")
+      expect(editor.status("orders", "built")).to include(/has no assertion in this file/)
+    end
+
     it "refuses to call a doc built while a clause is unproven" do
       orders(status: "amending")
 

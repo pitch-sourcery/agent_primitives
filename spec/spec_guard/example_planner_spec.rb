@@ -74,6 +74,24 @@ RSpec.describe SpecGuard::ExamplePlanner do
     SPEC
   end
 
+  it "passes over groups that are shared or skipped" do
+    skipped = "RSpec.shared_examples \"a\" do\n  describe \"b\" do\n  end\nend\nRSpec.xdescribe \"c\" do\nend\n"
+    write spec, "#{skipped}describe \"d\" do\nend\n"
+    draft
+
+    expect(read(spec)).to eq("#{skipped}describe \"d\" do\n  it \"permits the author\", guard: \"comments#I1\"\nend\n")
+  end
+
+  it "keeps a file's encoding, and refuses a name that it cannot hold" do
+    FileUtils.mkdir_p(File.join(app, File.dirname(spec)))
+    File.binwrite(File.join(app, spec), "# encoding: iso-8859-1\r\nRSpec.describe \"caf\xE9\" do\r\nend\r\n")
+    draft
+
+    expect(File.binread(File.join(app, spec))).to end_with("caf\xE9\" do\r\n  it \"permits the author\", ".b +
+                                                           "guard: \"comments#I1\"\r\nend\r\n".b)
+    expect(run("plan", "comments#I1", spec, "é")).to match([2, /was not changed/])
+  end
+
   it "refuses a place it cannot write to, and changes nothing" do
     draft
     write "spec/one_line_spec.rb", 'RSpec.describe("a") { it("b") { expect(1).to eq(1) } }'
@@ -149,7 +167,7 @@ RSpec.describe SpecGuard::ExamplePlanner do
   it "treats the main branch as unknown outside a repository" do
     run! "add", "comments", "Only the author can delete a comment."
 
-    expect(run("reword", "comments#I1", "Anyone can.")).to match([2, /already agreed/])
+    expect(run("reword", "comments#I1", "Anyone can.")).to match([2, /may be agreed, as there is no git repository/])
   end
 
   describe "a planned case in `diff`" do

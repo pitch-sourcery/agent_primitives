@@ -41,6 +41,12 @@ module SpecGuard
     # Guarded on its own account, with no written clause.
     def standalone? = guarded? && references.empty?
 
+    # The names of the shared groups around it. One with metadata can be included
+    # by that alone, so it is left out.
+    def shared_groups
+      @groups.select { |group| group.shared? && group.plain? }.map(&:description)
+    end
+
     def unwritten? = @call.unwritten?
 
     def skipped? = [@call, *@groups].any?(&:skipped?) || @setup.skips?

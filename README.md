@@ -108,7 +108,7 @@ intent:
 - 2026-12-25 — added: I1.
 ```
 
-`check` fails when a clause has no proof, when the example that proves it is empty or skipped, or when a tag names a clause that does not exist. `diff` now also reports clauses that were reworded or deleted, and history that was rewritten.
+`check` fails when a clause has no proof, when the example that proves it is empty or skipped, when it sits in a shared group that nothing includes, or when a tag names a clause that does not exist. `diff` now also reports clauses that were reworded or deleted, and history that was rewritten.
 
 You can write the tag as `guard: "orders#I1"` or `intent: "orders#I1"`; they mean the same. One example can prove several clauses: `guard: %w[orders#I1 orders#I2]`. Tag the example, not the group around it.
 
@@ -153,7 +153,7 @@ cancellations (planned)
         :5  refuses a shipped order       to write
 ```
 
-When the work is done, run `spec_guard status cancellations built`. It refuses while a clause has no proof, or while a case is empty or skipped. After that, `check` holds the doc to it.
+When the work is done, run `spec_guard status cancellations built`. It refuses while a clause has no proof, a case is empty or skipped, or `check` would fail for any other reason. After that, `check` holds the doc to it.
 
 To change something that is already live, run `spec_guard status orders amending` first, then `add` or `supersede`. Until a clause is merged you can still `reword` it, or `remove` it if the plan is dropped.
 

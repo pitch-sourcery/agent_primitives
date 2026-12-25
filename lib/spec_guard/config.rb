@@ -42,8 +42,10 @@ module SpecGuard
     private
 
     def folder(path)
-      clean = Pathname.new(path.to_s).cleanpath
-      return clean.to_s unless path.to_s.empty? || clean.absolute? || [".", ".."].include?(clean.each_filename.first)
+      if path.is_a?(String) && !path.empty?
+        clean = Pathname.new(path).cleanpath
+        return clean.to_s unless clean.absolute? || [".", ".."].include?(clean.each_filename.first)
+      end
 
       raise Error, "#{FILE}: #{path.inspect} is not a folder inside the project"
     end

@@ -51,7 +51,15 @@ RSpec.describe SpecGuard::Check do
     "has an empty body" => ['it("a", guard: "comment_threads#I1") { }', "proof/unwritten"],
     "is skipped" => ['it("a", guard: "comment_threads#I1") { skip; expect(1).to eq(1) }', "proof/skipped"],
     "is skipped by its metadata" => ['it("a", skip: "slow", guard: "comment_threads#I1") { expect(1).to eq(1) }',
-                                     "proof/skipped"]
+                                     "proof/skipped"],
+    "is skipped inside another block" =>
+      ['it("a", guard: "comment_threads#I1") { aggregate_failures { skip; expect(1).to eq(1) } }', "proof/skipped"],
+    "is skipped before an `ensure`" =>
+      ["it \"a\", guard: \"comment_threads#I1\" do\nskip\nexpect(1).to eq(1)\nensure\nx\nend", "proof/skipped"],
+    "is in a loop over nothing" =>
+      ['[].each { it("a", guard: "comment_threads#I1") { expect(1).to eq(1) } }', "proof/skipped"],
+    "is in a shared group that nothing includes" =>
+      ['shared_examples("b") { it("a", guard: "comment_threads#I1") { expect(1).to eq(1) } }', "proof/unused"]
   }.each do |state, (example, code)|
     it "fails a built clause whose example #{state}" do
       proven_tree
@@ -59,6 +67,15 @@ RSpec.describe SpecGuard::Check do
 
       expect(codes).to eq([code])
     end
+  end
+
+  it "accepts an example in a shared group that a support file includes" do
+    proven_tree
+    write "spec/system/comment_threads_spec.rb",
+          'shared_examples("b") { it("a", guard: "comment_threads#I1") { expect(1).to eq(1) } }'
+    write "spec/support/all.rb", 'RSpec.describe(1) { include_examples "b" }'
+
+    expect(codes).to be_empty
   end
 
   it "warns when the example has no assertion in its file" do

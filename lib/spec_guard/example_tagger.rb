@@ -9,8 +9,9 @@ module SpecGuard
 
     # Without a reference, guards the example or group with `guard: true`.
     def tag(path, line, reference = nil)
-      file = @project.suite.file(path)
+      file = suite.file(path)
       raise Error, "#{path} does not exist" if file.nil?
+      raise Error, "#{path} is not one of the specs: they end in _spec.rb, in #{specs}/" unless suite.include?(path)
       raise Error, "#{path} is not valid Ruby" unless file.valid?
       raise Error, "#{reference} is not an active clause" if reference && !@project.active?(reference)
 
@@ -26,10 +27,21 @@ module SpecGuard
     # guard can go on a group.
     def find(file, line, reference)
       example = file.calls.find { |call| call.example? && covers?(call, line) }
-      group = file.calls.find { |call| call.group? && call.line == line }
-      raise Error, "#{file.path}:#{line} is a group: tag the example that proves the clause" if group && reference
+      return own(file, example) if example
 
-      example || group || raise(Error, "no example is at #{file.path}:#{line}")
+      group = file.calls.find { |call| call.group? && call.line == line }
+      raise Error, "no example is at #{file.path}:#{line}" if group.nil?
+      raise Error, "#{file.path}:#{line} is a group: tag the example that proves the clause" if reference
+
+      group
+    end
+
+    # Options on `it_behaves_like` would go to the shared group as arguments.
+    def own(file, example)
+      return example unless example.inclusion?
+
+      raise Error, "#{file.path}:#{example.line} runs a shared group: tag an example in that group, or guard the " \
+                   "`describe` or `context` around this line"
     end
 
     def covers?(call, line) = line.between?(call.node.location.start_line, call.node.location.end_line)
@@ -48,10 +60,23 @@ module SpecGuard
       existing = call.tags.first
       return insert(source, call, "#{key}: \"#{reference}\"") if existing.nil?
 
-      names = active_names(call) | [reference.to_s]
-      value = names.one? ? "\"#{names.first}\"" : "%w[#{names.join(' ')}]"
+      tag = "#{existing.key}: #{names(call, reference)}"
+      return replace_flag(source, call, existing.node, tag) if existing.value.nil?
+
       location = existing.node.location
-      replace(source, location.start_offset, location.length, "#{existing.key}: #{value}")
+      replace(source, location.start_offset, location.length, tag)
+    end
+
+    def names(call, reference)
+      names = active_names(call) | [reference.to_s]
+      names.one? ? "\"#{names.first}\"" : "%w[#{names.join(' ')}]"
+    end
+
+    # A bare `:guard` comes before the options, so what replaces it goes last.
+    def replace_flag(source, call, flag, tag)
+      before = call.node.arguments.arguments.take_while { |argument| !argument.equal?(flag) }.last
+      start = before.location.end_offset
+      replace(insert(source, call, tag), start, flag.location.end_offset - start, "")
     end
 
     def active_names(call)
@@ -63,12 +88,22 @@ module SpecGuard
 
     def insert(source, call, tag)
       arguments = call.node.arguments
-      return replace(source, arguments.location.end_offset, 0, ", #{tag}") if arguments
+      return add_option(source, arguments, tag) if arguments
 
       # RSpec takes the first argument as the description, so it must be there.
       opening = call.node.message_loc.end_offset
       closing = call.node.closing_loc&.end_offset || opening
       replace(source, opening, closing - opening, "(nil, #{tag})")
+    end
+
+    # RSpec reads only the last argument as options, so with braces it goes inside.
+    def add_option(source, arguments, tag)
+      last = arguments.arguments.last
+      braces = last.is_a?(Prism::HashNode) && arguments.arguments.size > 1
+      return replace(source, arguments.location.end_offset, 0, ", #{tag}") unless braces
+      return replace(source, last.opening_loc.end_offset, 0, " #{tag} ") if last.elements.empty?
+
+      replace(source, last.elements.last.location.end_offset, 0, ", #{tag}")
     end
 
     def replace(source, offset, length, text) = source.dup.tap { |copy| copy.bytesplice(offset, length, text) }
@@ -80,5 +115,9 @@ module SpecGuard
     end
 
     def key = @project.config.tag
+
+    def specs = @project.config.specs
+
+    def suite = @project.suite
   end
 end

@@ -21,7 +21,7 @@ module SpecGuard
   class Capability
     STATUSES = %w[shaping planned built amending deprecated].freeze
     DEFAULT_STATUS = "built"
-    FRONTMATTER = /\A---\r?\n(?<yaml>.*?)\r?\n---(?:\r?\n|\z)/m
+    FRONTMATTER = /\A\uFEFF?---\r?\n(?<yaml>.*?)\r?\n---(?:\r?\n|\z)/m
     CLAUSE_ID = /\A#{Reference::CLAUSE_ID}\z/
     HISTORY_HEADING = /^##\s+(?:History|Provenance)\s*$/
     HEADING = /^##\s/
@@ -44,11 +44,11 @@ module SpecGuard
     def initialize(path, source)
       @path = path
       @source = source
-      @lines = source.lines(chomp: true)
+      @lines = []
       @clauses = []
       @findings = []
-      @history = read_history
-      read_frontmatter
+      @history = []
+      source.valid_encoding? ? read : malformed("not valid UTF-8")
     end
 
     def name = File.basename(path, ".md")
@@ -71,6 +71,12 @@ module SpecGuard
     def history_line = @lines.any?(HISTORY_HEADING) ? line_of(HISTORY_HEADING) : line_of(/^status:/)
 
     private
+
+    def read
+      @lines = source.lines(chomp: true)
+      @history = read_history
+      read_frontmatter
+    end
 
     def read_frontmatter
       match = FRONTMATTER.match(source)
@@ -139,14 +145,16 @@ module SpecGuard
       end
     end
 
-    # One entry per bullet, with inner whitespace squeezed so that re-spacing a
-    # line does not read as rewriting it.
+    # One entry per bullet, with the lines it runs on to. Inner whitespace is
+    # squeezed, so that wrapping a line anew does not read as rewriting it.
     def read_history
       start = @lines.index { |line| HISTORY_HEADING.match?(line) }
       return [] if start.nil?
 
-      @lines.drop(start + 1).take_while { |line| !HEADING.match?(line) }
-            .grep(ENTRY) { Regexp.last_match[:text].squeeze(" ").strip }
+      section = @lines.drop(start + 1).take_while { |line| !HEADING.match?(line) }.reject { |line| line.strip.empty? }
+      section.slice_before(ENTRY).map do |first, *rest|
+        [ENTRY.match(first)&.[](:text) || first, *rest].map(&:strip).join(" ").squeeze(" ")
+      end
     end
 
     def malformed(message, line = 1) = error("doc/malformed", message, line)

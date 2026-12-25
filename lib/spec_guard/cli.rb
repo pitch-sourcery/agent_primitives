@@ -64,6 +64,9 @@ module SpecGuard
       return OK if options[:help]
 
       send(name, *arguments, **options)
+    rescue OptionParser::InvalidOption => e
+      @err.puts "error: #{e.message} (put `--` before text that starts with a dash)"
+      ERROR
     rescue Error, OptionParser::ParseError => e
       @err.puts "error: #{e.message}"
       ERROR
@@ -75,6 +78,8 @@ module SpecGuard
     private
 
     def parse(name, command)
+      raise Error, "an argument is not valid UTF-8" unless @argv.all?(&:valid_encoding?)
+
       options = {}
       parser = parser(name, command, options)
       arguments = parser.parse(@argv)
@@ -90,6 +95,7 @@ module SpecGuard
 
     def parser(name, command, options)
       OptionParser.new("usage: #{usage(name)}") do |parser|
+        parser.version = VERSION
         parser.separator "\n#{command.summary}\n\n"
         command.options.each { |option| parser.on(*OPTIONS.fetch(option)) { |value| options[option] = value } }
         parser.on("--path PATH", "the project root (default: the current directory)") { |path| @root = path }
@@ -123,7 +129,7 @@ module SpecGuard
       TEXT
     end
 
-    def project = @project ||= Project.new(File.expand_path(@root || Dir.pwd))
+    def project = @project ||= Project.new(File.absolute_path(@root || Dir.pwd))
 
     def print(lines)
       @output.puts lines
@@ -165,7 +171,7 @@ module SpecGuard
     def history(capability, text) = print(editor.history(capability, text))
     def version = print(VERSION)
 
-    def relative(path) = File.expand_path(path, project.root).delete_prefix("#{project.root}/")
+    def relative(path) = File.absolute_path(path, project.root).delete_prefix("#{project.root}/")
 
     def editor = CapabilityEditor.new(project)
   end

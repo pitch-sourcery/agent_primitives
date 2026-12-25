@@ -40,6 +40,10 @@ module SpecGuard
 
     def include?(path) = (@known ||= paths.to_set).include?(path)
 
+    # The name of a shared group around the example that nothing in the specs
+    # folder mentions again, so that the example never runs. nil when there is none.
+    def unused_group(example) = example.shared_groups.find { |name| mentions(name) < 2 }
+
     # nil when the file does not exist.
     def file(relative)
       @files.fetch(relative) do
@@ -49,6 +53,19 @@ module SpecGuard
     end
 
     private
+
+    # How often a name is written in the specs folder, as a string or a symbol.
+    def mentions(name)
+      word = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
+      ruby.sum { |text| text.scan(word).size }
+    end
+
+    # Every Ruby file in the folder, because support files include groups as well.
+    def ruby
+      @ruby ||= Dir.glob("**/*.rb", base: File.join(@root, @directory))
+                   .map { |file| File.join(@root, @directory, file) }.select { |file| File.file?(file) }
+                   .map { |file| File.read(file, encoding: "UTF-8").scrub }
+    end
 
     # Most spec files carry no tag, so only the ones that mention one are parsed.
     def tagged_files

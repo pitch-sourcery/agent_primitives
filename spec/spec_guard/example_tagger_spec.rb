@@ -37,6 +37,8 @@ RSpec.describe SpecGuard::ExampleTagger do
     "it { x }" => 'it(nil, guard: "orders#I2") { x }',
     'it "a", guard: true do; end' => 'it "a", guard: "orders#I2" do; end',
     'it "a", :guard do; end' => 'it "a", guard: "orders#I2" do; end',
+    'it "a", :guard, :js do; end' => 'it "a", :js, guard: "orders#I2" do; end',
+    'it("a", { js: true }) { x }' => 'it("a", { js: true, guard: "orders#I2" }) { x }',
     'it "a", intent: "orders#I3" do; end' => 'it "a", intent: %w[orders#I3 orders#I2] do; end',
     'it "a", intent: "orders#I1" do; end' => 'it "a", intent: "orders#I2" do; end'
   }.each do |before, after|
@@ -63,6 +65,17 @@ RSpec.describe SpecGuard::ExampleTagger do
 
   # RSpec reads the first argument as the description, so `it(guard: true)`
   # would run but `rspec --tag guard` would miss it.
+  it "refuses a call that runs a shared group, which would get the tag as an argument" do
+    expect { tag("it_behaves_like \"a payment\"\n", 1) }.to raise_error(SpecGuard::Error, /runs a shared group/)
+  end
+
+  it "refuses a file that the suite does not read" do
+    write "spec/support/orders.rb", "it(\"a\") { x }"
+
+    expect { described_class.new(project).tag("spec/support/orders.rb", 1) }
+      .to raise_error(SpecGuard::Error, /is not one of the specs/)
+  end
+
   it "writes metadata that RSpec itself selects on" do
     tag("RSpec.describe(Integer) do\n  subject { 1 }\n  it { is_expected.to eq(1) }\n  it(\"b\") { raise }\nend\n", 3)
 

@@ -215,6 +215,14 @@ RSpec.describe SpecGuard::CLI do
     expect(spec_guard("diff")[1]).to include("[intent/deactivated]", "1 notice to review")
   end
 
+  {
+    "text that is not UTF-8" => [["add", "orders", "caf\xE9"], /not valid UTF-8/],
+    "text that starts with a dash" => [["add", "orders", "-5 is refused"], /put `--` before/],
+    "a path that starts with a tilde" => [["tag", "~nobody/a_spec.rb:1"], /does not exist/]
+  }.each do |what, (arguments, message)|
+    it("refuses #{what} without a backtrace") { expect(spec_guard(*arguments)).to match([2, "", message]) }
+  end
+
   it "reads arguments as UTF-8 whatever the locale" do
     spec_guard("add", "orders", (+"A buyer pays in €.").force_encoding(Encoding::US_ASCII))
 

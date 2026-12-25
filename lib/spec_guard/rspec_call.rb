@@ -52,16 +52,36 @@ module SpecGuard
 
     SKIPS = %w[skip pending].freeze
 
+    LITERALS = [Prism::TrueNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode,
+                Prism::IntegerNode, Prism::ArrayNode, Prism::HashNode].freeze
+
+    # These take a block that need not run.
+    LAZY = %w[lambda proc expect].freeze
+
     # An unconditional `skip` or `pending` in a block. One behind an `if` still
     # lets the example run somewhere.
-    def self.skip_statement?(block)
-      statements = block.is_a?(Prism::BlockNode) ? block.body : nil
-      return false unless statements.is_a?(Prism::StatementsNode)
-
-      statements.body.any? do |item|
-        item.is_a?(Prism::CallNode) && item.receiver.nil? && SKIPS.include?(item.name.to_s)
-      end
+    def self.skip_statement?(node)
+      case node
+      when Prism::BlockNode then skip_statement?(node.body)
+      when Prism::StatementsNode then node.body.any? { |statement| skip_statement?(statement) }
+      when Prism::BeginNode then skip_statement?(node.statements)
+      when Prism::IfNode, Prism::UnlessNode then always?(node) && skip_statement?(node.statements)
+      when Prism::CallNode then skip_call?(node)
+      end || false
     end
+
+    def self.always?(node)
+      node.is_a?(Prism::IfNode) ? node.predicate.is_a?(Prism::TrueNode) : node.predicate.is_a?(Prism::FalseNode)
+    end
+    private_class_method :always?
+
+    def self.skip_call?(node)
+      return false unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+      return true if SKIPS.include?(node.name.to_s)
+
+      node.block.is_a?(Prism::BlockNode) && !LAZY.include?(node.name.to_s) && skip_statement?(node.block)
+    end
+    private_class_method :skip_call?
 
     # Whether a call runs the examples or the setup of a shared group.
     def self.inclusion?(node) = [*INCLUSIONS, "include_context"].include?(node.name.to_s) && !node.arguments.nil?
@@ -87,6 +107,11 @@ module SpecGuard
     def example? = kind == :example
 
     def shared? = SHARED.include?(name)
+
+    # Named by a string or symbol, with no metadata.
+    def plain?
+      arguments.one? && [Prism::StringNode, Prism::SymbolNode].include?(arguments.first.class)
+    end
 
     def inclusion? = INCLUSIONS.include?(name)
 
@@ -186,7 +211,7 @@ module SpecGuard
     end
 
     def fixed?(value)
-      [Prism::TrueNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode].include?(value.class)
+      LITERALS.include?(value.class)
     end
   end
 end

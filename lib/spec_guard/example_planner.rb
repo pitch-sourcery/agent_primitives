@@ -14,7 +14,7 @@ module SpecGuard
       ensure_spec_path!(path)
       example = "it #{quote(description)}, #{@project.config.tag}: \"#{reference}\""
       file = @project.suite.file(path)
-      save(path, file ? insert(file, example, description) : build(path, example), reference)
+      save(path, file ? insert(file, example, description) : build(path, example), reference, description)
     end
 
     private
@@ -32,16 +32,29 @@ module SpecGuard
        "RSpec.describe #{quote(title)} do", "  #{example}", "end", ""].join("\n")
     end
 
-    # The example goes last in the file's first group.
+    # The example goes last in the file's first group that runs where it stands.
     def insert(file, example, description)
       twin = file.examples.find { |other| other.name == description }
       raise Error, "#{file.path}:#{twin.line} already has that name: use `spec_guard tag`" if twin
 
-      group = file.calls.find(&:group?)
-      raise Error, "#{file.path} has no `describe` block that ends on its own line: add it by hand" if group.nil?
+      group = first_group(file)
+      raise Error, "#{file.path} has no `describe` to use: add the example by hand" if group.nil?
 
-      lines = File.readlines(@project.path(file.path), encoding: "UTF-8")
-      place(lines, group, example) || raise(Error, "#{file.path} was not changed: add the example by hand")
+      # As bytes, because the file can be in any encoding.
+      source = place(File.binread(@project.path(file.path)).lines, group, example.b)
+      raise Error, "#{file.path} was not changed: add the example by hand" if source.nil?
+
+      source.force_encoding(Encoding::UTF_8)
+    end
+
+    # Not a shared group or one that is skipped, nor a group inside one of those.
+    def first_group(file)
+      groups = file.calls.select(&:group?)
+      apart = groups.select { |group| group.shared? || group.skipped? }.map { |group| group.node.location }
+      groups.find do |group|
+        start = group.node.location.start_offset
+        apart.none? { |other| start.between?(other.start_offset, other.end_offset) }
+      end
     end
 
     def place(lines, group, example)
@@ -51,14 +64,20 @@ module SpecGuard
       margin = "#{lines[closing][/\A\s*/]}  "
       before = lines[closing - 1]
       spaced = before.strip.empty? || closing == group.line || before.match?(/\A#{margin}it ["']/)
-      lines.insert(closing, *("\n" unless spaced), "#{margin}#{example}\n").join
+      newline = lines[closing].end_with?("\r\n") ? "\r\n" : "\n"
+      lines.insert(closing, *(newline unless spaced), "#{margin}#{example}#{newline}").join
     end
 
     def quote(text) = "\"#{text.gsub(/["\\]|#(?=[{$@])/) { |character| "\\#{character}" }}\""
 
-    def save(path, source, reference)
+    # Read back, in case the file is in an encoding that cannot hold the name.
+    def planned?(example, reference, description)
+      example.references.include?(reference) && example.name == description
+    end
+
+    def save(path, source, reference, description)
       result = SpecFile.new(path, source)
-      unless result.valid? && result.examples.any? { |example| example.references.include?(reference) }
+      unless result.valid? && result.examples.any? { |other| planned?(other, reference, description) }
         raise Error, "#{path} was not changed: add the example by hand"
       end
 

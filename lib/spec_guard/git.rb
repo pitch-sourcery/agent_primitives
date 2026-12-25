@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "open3"
+require "pathname"
 require "stringio"
 require "tmpdir"
 
@@ -48,8 +49,7 @@ module SpecGuard
       Dir.mktmpdir("spec-guard") do |directory|
         listing = run!("ls-tree", "-r", "-z", commit, "--", *paths).split("\0")
         blobs = listing.filter_map { |entry| entry.match(/\A(?<mode>1[02]0)\d+ blob (?<id>\h+)\t(?<path>.+)\z/m) }
-        ensure_folders!(blobs, paths)
-        write(blobs, directory) if blobs.any?
+        write(commit, blobs, directory) if blobs.any?
         yield directory
       end
     end
@@ -71,15 +71,7 @@ module SpecGuard
 
     def run!(command, *) = run(command, *) || raise(Error, "git #{command} failed in #{@root}")
 
-    # What a link points to is not in the listing, and would look deleted.
-    def ensure_folders!(blobs, paths)
-      link = blobs.find { |blob| blob[:mode] == "120" && paths.include?(blob[:path]) }
-      return if link.nil?
-
-      raise Error, "#{link[:path]} is a symbolic link: name the real folder in #{Config::FILE}"
-    end
-
-    def write(blobs, directory)
+    def write(commit, blobs, directory)
       output, status = Open3.capture2("git", "-C", @root, "cat-file", "--batch",
                                       stdin_data: blobs.map { |blob| "#{blob[:id]}\n" }.join, binmode: true)
       raise Error, "git cat-file failed in #{@root}" unless status.success?
@@ -90,8 +82,14 @@ module SpecGuard
         stream.read(1)
         path = File.join(directory, blob[:path])
         FileUtils.mkdir_p(File.dirname(path))
-        blob[:mode] == "120" ? File.symlink(body, path) : File.binwrite(path, body)
+        body = linked(commit, blob[:path], body) if blob[:mode] == "120"
+        File.binwrite(path, body) if body
       end
+    end
+
+    # What a linked file held at `commit`, or nil when it was not in the project.
+    def linked(commit, path, target)
+      file(commit, Pathname.new(path).dirname.join(target.force_encoding(Encoding::UTF_8)).cleanpath)
     end
   end
 end

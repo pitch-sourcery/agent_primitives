@@ -8,6 +8,7 @@ module SpecGuard
     def initialize(root, config: Config.load(root))
       @root = root
       @config = config
+      [config.docs, config.specs].each { |folder| ensure_real!(folder) }
     end
 
     # The same project as it stood in another directory, such as a past revision.
@@ -18,8 +19,7 @@ module SpecGuard
     def suite = @suite ||= Suite.new(root, config.specs)
 
     def capabilities
-      @capabilities ||= Dir.glob("*.md", base: path(config.docs)).map do |file|
-        relative = File.join(config.docs, file)
+      @capabilities ||= doc_paths.map do |relative|
         Capability.new(relative, File.read(path(relative), encoding: "UTF-8"))
       end
     end
@@ -30,6 +30,12 @@ module SpecGuard
 
     def active?(reference) = clause(reference)&.active? || false
 
+    # A README describes the folder, so it is not a capability.
+    def doc_paths
+      Dir.glob("*.md", base: path(config.docs)).reject { |file| file.casecmp?("README.md") }
+         .map { |file| File.join(config.docs, file) }.select { |relative| File.file?(path(relative)) }
+    end
+
     def guarded? = Dir.exist?(path(config.docs)) || suite.examples.any? || suite.findings.any?
 
     def ensure_guarded!
@@ -37,6 +43,16 @@ module SpecGuard
 
       raise Error, "nothing is guarded: add `guard: true` to an example in #{config.specs}/, " \
                    "or cover the whole suite with `spec_guard diff --all`"
+    end
+
+    private
+
+    # Git records a link and not what is behind it, so `diff` could not see it.
+    def ensure_real!(folder)
+      return unless Dir.exist?(path(folder))
+      return if File.realpath(path(folder)) == File.join(File.realpath(root), folder)
+
+      raise Error, "#{folder} is behind a symbolic link: name the real folder in #{Config::FILE}"
     end
   end
 end
