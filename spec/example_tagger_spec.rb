@@ -1,0 +1,74 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe SpecGuard::ExampleTagger do
+  let(:path) { "spec/models/order_spec.rb" }
+
+  def tag(source, line, clause = nil)
+    write path, source
+    described_class.new(project).tag(path, line, clause && SpecGuard::Reference.parse!(clause))
+    read(path)
+  end
+
+  before do
+    capability "orders", <<~DOC
+      ---
+      intent:
+        - id: I1
+          clause: An old promise.
+          superseded_by: [ I2 ]
+        - id: I2
+          clause: A promise.
+        - id: I3
+          clause: Another promise.
+      ---
+    DOC
+  end
+
+  it "guards an example from any line inside it" do
+    source = "it \"a\", :js do\n  expect(1).to eq(1)\nend\n"
+
+    expect(tag(source, 2)).to eq("it \"a\", :js, guard: true do\n  expect(1).to eq(1)\nend\n")
+  end
+
+  {
+    'it("é", js: true) { x }' => 'it("é", js: true, guard: "orders#I2") { x }',
+    "it { x }" => 'it(nil, guard: "orders#I2") { x }',
+    'it "a", guard: true do; end' => 'it "a", guard: "orders#I2" do; end',
+    'it "a", :guard do; end' => 'it "a", guard: "orders#I2" do; end',
+    'it "a", intent: "orders#I3" do; end' => 'it "a", intent: %w[orders#I3 orders#I2] do; end',
+    'it "a", intent: "orders#I1" do; end' => 'it "a", intent: "orders#I2" do; end'
+  }.each do |before, after|
+    it "turns `#{before}` into `#{after}`" do
+      expect(tag(before, 1, "orders#I2")).to eq(after)
+    end
+  end
+
+  it "guards a group, and refuses to prove a clause with one" do
+    source = "describe Order do\n  it(\"a\") { x }\nend\n"
+
+    expect(tag(source, 1)).to start_with("describe Order, guard: true do")
+    expect { tag(source, 1, "orders#I2") }.to raise_error(SpecGuard::Error, /is a group/)
+  end
+
+  it "refuses a clause that is not active" do
+    expect { tag('it("a") { x }', 1, "orders#I1") }.to raise_error(SpecGuard::Error, /not an active clause/)
+  end
+
+  it "refuses a line with no example, and an example already guarded" do
+    expect { tag("# nothing\n", 1) }.to raise_error(SpecGuard::Error, /no example/)
+    expect { tag('it("a", guard: true) { x }', 1) }.to raise_error(SpecGuard::Error, /already tagged/)
+  end
+
+  # RSpec reads the first argument as the description, so `it(guard: true)`
+  # would run but `rspec --tag guard` would miss it.
+  it "writes metadata that RSpec itself selects on" do
+    tag("RSpec.describe(Integer) do\n  subject { 1 }\n  it { is_expected.to eq(1) }\n  it(\"b\") { raise }\nend\n", 3)
+
+    output, status = Open3.capture2e(RbConfig.ruby, "-S", "rspec", "--options", "/dev/null", "--tag", "guard", path,
+                                     chdir: app)
+    expect(status).to be_success, output
+    expect(output).to include("1 example, 0 failures")
+  end
+end

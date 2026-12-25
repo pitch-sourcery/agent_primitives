@@ -1,0 +1,153 @@
+# frozen_string_literal: true
+
+module SpecGuard
+  # Checks the written clauses against the tags in the suite: every active clause
+  # on a built doc is proven, and every tag names a clause that exists. An example
+  # guarded with `guard: true` names no clause, so only `diff` covers it.
+  class Check
+    PLANNED = /\A\d{4}-\d{2}-\d{2}\s+[—–-]+\s+planned\b/i
+
+    Result = Data.define(:findings, :capabilities, :clauses, :standalone) do
+      def errors = findings.select(&:error?)
+      def ok? = errors.empty?
+    end
+
+    def initialize(project)
+      @project = project
+    end
+
+    def call
+      ensure_clauses!
+      Result.new(findings: Finding.sort(findings), capabilities: capabilities.size,
+                 clauses: capabilities.sum { |capability| capability.clauses.size },
+                 standalone: suite.examples.count(&:standalone?))
+    end
+
+    private
+
+    # A green run must mean that something was checked.
+    def ensure_clauses!
+      return if capabilities.any? || suite.tags.any? || suite.findings.any?
+
+      raise Error, "no capability docs in #{@project.config.docs}/. `check` proves written clauses; for examples " \
+                   "tagged `guard: true`, use `spec_guard diff`"
+    end
+
+    def capabilities = @project.capabilities
+
+    def suite = @project.suite
+
+    def findings
+      suite.findings + nested_docs + capabilities.flat_map { |capability| doc_findings(capability) } +
+        suite.tags.filter_map { |tag| tag_finding(tag) }
+    end
+
+    # A tag names a file with no folder in it, so a nested doc could never be
+    # proven. Without this it would be ignored under a green run.
+    def nested_docs
+      docs = @project.config.docs
+      (Dir.glob("**/*.md", base: @project.path(docs)) - Dir.glob("*.md", base: @project.path(docs))).map do |file|
+        Finding.new(severity: :error, path: File.join(docs, file), code: "doc/nested",
+                    message: "capability docs live directly in #{docs}/: use a name prefix in place of a folder " \
+                             "(billing/plans.md becomes billing_plans.md)")
+      end
+    end
+
+    def doc_findings(capability)
+      capability.findings + plan_findings(capability) +
+        capability.active_clauses.flat_map do |clause|
+          clause.evaluations.empty? ? unproven(capability, clause) : evaluations(capability, clause)
+        end
+    end
+
+    # Plans are optional. `require_plan` turns on the checks for a team that
+    # approves a written plan before it changes a capability.
+    def plan_findings(capability)
+      [plan_key(capability), (planned_entry(capability) if @project.config.require_plan)].compact
+    end
+
+    def plan_key(capability)
+      plan = capability.plan
+      if capability.amending?
+        if plan.nil?
+          return unless @project.config.require_plan
+
+          doc(:error, capability, "status/plan-unnamed", "an amending doc names its plan: add `plan: <path>`",
+              capability.line_of(/^status:/))
+        elsif !File.file?(@project.path(plan))
+          doc(:warning, capability, "status/plan-missing", "plan #{plan} does not exist",
+              capability.line_of(/^plan:/))
+        end
+      elsif plan
+        doc(:error, capability, "status/plan-stale", "`plan:` belongs only on an amending doc",
+            capability.line_of(/^plan:/))
+      end
+    end
+
+    # An amending doc only warns: its status is set while the plan is still a
+    # draft, before the entry can exist.
+    def planned_entry(capability)
+      planned = capability.history.grep(PLANNED)
+      if capability.status == "planned" && planned.empty?
+        doc(:error, capability, "history/unplanned",
+            "a planned doc has no `planned` history entry: add one with `spec_guard history`", capability.history_line)
+      elsif capability.amending? && capability.plan && planned.none? { |entry| entry.include?(capability.plan) }
+        doc(:warning, capability, "history/unplanned", "no `planned` history entry names #{capability.plan} yet",
+            capability.history_line)
+      end
+    end
+
+    def unproven(capability, clause)
+      if capability.built?
+        [doc(:error, capability, "clause/unproven",
+             "#{clause.id} has no evaluation: tag the example that proves it, then run `spec_guard sync`", clause.line)]
+      elsif capability.amending?
+        [doc(:warning, capability, "clause/in-flight", "#{clause.id} has no evaluation yet", clause.line)]
+      else
+        []
+      end
+    end
+
+    def evaluations(capability, clause)
+      reference = Reference.new(capability: capability.name, clause_id: clause.id)
+      clause.evaluations.filter_map do |path|
+        if !File.exist?(@project.path(path))
+          doc(:error, capability, "evaluation/missing-file", "#{clause.id} names #{path}, which does not exist",
+              clause.line)
+        elsif !tagged_paths.fetch(reference, []).include?(path)
+          doc(:error, capability, "evaluation/untagged", "#{path} has no example tagged \"#{reference}\"", clause.line)
+        end
+      end
+    end
+
+    def tagged_paths = @tagged_paths ||= suite.tags.group_by(&:reference).transform_values { |tags| tags.map(&:path) }
+
+    def tag_finding(tag)
+      reference = tag.reference
+      capability = @project.capability(reference.capability)
+      return unresolved(tag, "no capability doc is named #{reference.capability}.md") if capability.nil?
+
+      clause = capability.clause(reference.clause_id)
+      return unresolved(tag, "#{capability.name} defines no #{reference.clause_id}") if clause.nil?
+      return unresolved(tag, "the clause is #{clause.ended}: retag or remove this example") unless clause.active?
+      return if clause.evaluations.include?(tag.path)
+
+      undeclared(tag, in_flight: capability.in_flight? && clause.evaluations.empty?)
+    end
+
+    def unresolved(tag, reason)
+      Finding.new(severity: :error, path: tag.path, line: tag.line, column: tag.column, code: "tag/unresolved",
+                  message: "tag \"#{tag.reference}\": #{reason}")
+    end
+
+    def undeclared(tag, in_flight:)
+      Finding.new(severity: in_flight ? :warning : :error, path: tag.path, line: tag.line, column: tag.column,
+                  code: in_flight ? "tag/in-flight" : "tag/undeclared",
+                  message: "#{tag.reference} does not list this file in `evaluations:`: run `spec_guard sync`")
+    end
+
+    def doc(severity, capability, code, message, line)
+      Finding.new(severity: severity, path: capability.path, line: line, message: message, code: code)
+    end
+  end
+end

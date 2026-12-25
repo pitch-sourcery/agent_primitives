@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require "agent_primitives/evals"
+require "spec_guard/evals"
 
 # The skills' authoring contract. Malformed frontmatter does not fail anywhere
 # else — the skill silently never loads, inside an agent, long after the edit.
@@ -19,7 +19,7 @@ RSpec.describe "skill authoring" do
        AgentHarnessRails Pitch'd planning-a-slice executing-a-slice]
   end
 
-  def skill_files = Dir.glob(File.join(AgentPrimitives.skills, "*/SKILL.md")).sort
+  def skill_files = Dir.glob(File.join(SpecGuard.skills, "*/SKILL.md")).sort
 
   def frontmatter(path)
     YAML.safe_load(File.read(path, encoding: "UTF-8")[/\A---\n(.*?)\n---\n/m, 1].to_s) || {}
@@ -34,18 +34,18 @@ RSpec.describe "skill authoring" do
   # The status table is where an agent learns which statuses exist. A status the
   # tool accepts and the table never mentions is one no planner sets.
   it "documents exactly the statuses evals accepts" do
-    skill = File.read(File.join(AgentPrimitives.skills, "primitives/SKILL.md"), encoding: "UTF-8")
+    skill = File.read(File.join(SpecGuard.skills, "primitives/SKILL.md"), encoding: "UTF-8")
     table = skill[/^## Status\n(.*?)^## /m, 1]
 
-    expect(table.scan(/^\| `(\w+)`/).flatten).to match_array(AgentPrimitives::Evals::Capability::STATUSES)
+    expect(table.scan(/^\| `(\w+)`/).flatten).to match_array(SpecGuard::Evals::Capability::STATUSES)
   end
 
   it "gives every skill directory a SKILL.md, and puts SKILL.md nowhere deeper" do
-    directories = Dir.glob(File.join(AgentPrimitives.skills, "*")).select { |path| File.directory?(path) }
+    directories = Dir.glob(File.join(SpecGuard.skills, "*")).select { |path| File.directory?(path) }
 
     expect(directories).not_to be_empty
     expect(directories.reject { |path| File.file?(File.join(path, "SKILL.md")) }).to be_empty
-    expect(Dir.glob(File.join(AgentPrimitives.skills, "*/*/**/SKILL.md"))).to be_empty
+    expect(Dir.glob(File.join(SpecGuard.skills, "*/*/**/SKILL.md"))).to be_empty
   end
 
   it "names each skill for its directory and describes it within the budget" do
@@ -59,7 +59,7 @@ RSpec.describe "skill authoring" do
   end
 
   it "stands alone, citing nothing from the harness it was extracted from" do
-    Dir.glob(File.join(AgentPrimitives.skills, "**/*.md")).each do |path|
+    Dir.glob(File.join(SpecGuard.skills, "**/*.md")).each do |path|
       body = File.read(path, encoding: "UTF-8")
 
       expect(foreign.select { |name| body.include?(name) }).to be_empty, path
@@ -69,7 +69,7 @@ RSpec.describe "skill authoring" do
   it "cites a reference file only where one exists" do
     skill_files.each do |path|
       File.read(path, encoding: "UTF-8").scan(%r{references/[\w.-]+\.md}).uniq.each do |reference|
-        owners = Dir.glob(File.join(AgentPrimitives.skills, "*", reference))
+        owners = Dir.glob(File.join(SpecGuard.skills, "*", reference))
 
         expect(owners).not_to be_empty, "#{path} cites #{reference}"
       end
@@ -84,10 +84,10 @@ RSpec.describe "skill authoring" do
   it "cites only sections that exist in the skill it names" do
     headings = skill_files.to_h do |path|
       body = File.read(path, encoding: "UTF-8").gsub(/^(`{3,}|~{3,}).*?^\1\s*$/m, "")
-      [ File.basename(File.dirname(path)), body.scan(/^#+\s+(.+?)\s*$/).flatten.map { |h| section(h) } ]
+      [File.basename(File.dirname(path)), body.scan(/^#+\s+(.+?)\s*$/).flatten.map { |h| section(h) }]
     end
 
-    Dir.glob(File.join(AgentPrimitives.skills, "**/*.md")).each do |path|
+    Dir.glob(File.join(SpecGuard.skills, "**/*.md")).each do |path|
       prose = File.read(path, encoding: "UTF-8").gsub(/\s*\n\s*/, " ")
 
       # A lookahead, so a run of citations (`a` § X, `b` § Y) checks each one

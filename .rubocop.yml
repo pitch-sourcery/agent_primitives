@@ -1,10 +1,40 @@
-inherit_gem:
-  rubocop-rails-omakase: rubocop.yml
+plugins:
+  - rubocop-performance
+  - rubocop-rake
+  - rubocop-rspec
 
 AllCops:
   TargetRubyVersion: 3.3
   NewCops: enable
   Exclude:
-    - "skills/**/*"
     - "fixtures/**/*"
+    - "pkg/**/*"
     - "vendor/**/*"
+
+Layout/LineLength:
+  Max: 120
+
+Metrics/BlockLength:
+  Exclude:
+    - "spec/**/*"
+    - "*.gemspec"
+
+Metrics/ClassLength:
+  Max: 200
+
+Metrics/MethodLength:
+  Max: 15
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+# Ruby 3.1 shorthand (`path:` for `path: path`) is left to taste.
+Style/HashSyntax:
+  EnforcedShorthandSyntax: either
+
+# Each example builds a small app and then checks one thing about it.
+RSpec/ExampleLength:
+  Enabled: false
+
+RSpec/MultipleExpectations:
+  Enabled: false
