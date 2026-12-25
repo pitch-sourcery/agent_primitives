@@ -10,7 +10,8 @@ module SpecGuard
   # The git commands the reports need, run without a shell.
   class Git
     # Where to look for the branches that work is merged into.
-    MAINLINES = %w[origin/HEAD origin/main origin/master main master].freeze
+    MAINLINES = %w[upstream/HEAD upstream/main upstream/master origin/HEAD origin/main origin/master
+                   main master].freeze
 
     # Git sets the first four for a hook. They would win over the folder given with
     # `-C`. The last one keeps its messages in English.
@@ -22,11 +23,13 @@ module SpecGuard
     end
 
     # Every main branch there is, because one of them can be out of date. The one
-    # that is checked out holds this work, so it counts only when it is alone.
+    # that is checked out holds this work, so it counts only when no remote has one.
+    # A branch with no commit in common, such as an old `master`, is another history.
     def mainlines
       found = MAINLINES.select { |name| commit(name) }
-      others = found - [run("symbolic-ref", "--quiet", "--short", "HEAD")&.strip]
-      others.empty? ? found : others
+      found -= [run("symbolic-ref", "--quiet", "--short", "HEAD")&.strip] if found.any? { |name| name.include?("/") }
+      related = found.select { |name| common(commit(name)) }
+      related.empty? ? found : related
     end
 
     # The id of the commit that a name stands for, or nil. Older versions of git
@@ -55,10 +58,13 @@ module SpecGuard
       commit = commit(ref)
       raise Error, "cannot resolve #{ref.inspect} to a commit" unless commit
 
-      run("merge-base", commit, "HEAD")&.strip ||
+      common(commit) ||
         raise(Error, "this work and #{ref.inspect} have no commit in common: fetch the full history " \
                      "(`fetch-depth: 0` in GitHub Actions)")
     end
+
+    # The last commit that both this work and another commit hold, or nil.
+    def common(commit) = run("merge-base", commit, "HEAD")&.strip
 
     def folder?(commit, path) = !run!("ls-tree", commit, "--", path).empty?
 

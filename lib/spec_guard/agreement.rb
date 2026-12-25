@@ -13,11 +13,12 @@ module SpecGuard
     def reason(capability, clause)
       name = capability.name
       if !@git.repository?
-        "may be agreed, as there is no git repository" unless shaping?(capability)
+        "may be agreed, as there is no git repository" unless capability.shaping?
       elsif mainlines.any?
         "is already agreed" if mainlines.any? { |line| held?(line, name, clause) || landed?(line, name, clause) }
       elsif committed?(name, clause)
-        "is committed, and no main branch was found to tell if it is merged"
+        "is committed, and no main branch was found to tell if it is merged (with a remote, " \
+          "`git remote set-head origin --auto` finds it)"
       end
     end
 
@@ -45,9 +46,7 @@ module SpecGuard
     # The doc at that commit, or nil. Nobody relies on one that is being shaped.
     def agreed_doc(commit, name)
       doc = Baseline.new(@project, commit, git: @git).capability(name)
-      doc unless doc.nil? || shaping?(doc)
+      doc unless doc.nil? || doc.shaping?
     end
-
-    def shaping?(capability) = capability.status == "shaping"
   end
 end

@@ -13,20 +13,28 @@ module SpecGuard
       @project = project
     end
 
-    # Without a reference, guards the example or group with `guard: true`. With
-    # `replace`, the example no longer proves any other clause.
-    def tag(path, line, reference = nil, replace: false)
-      raise Error, "--replace needs the clause that takes the place of the others" if replace && reference.nil?
+    # Without a reference, guards the example or group with `guard: true`. The
+    # reference can take the place of another one, `replace`.
+    def tag(path, line, reference = nil, replace: nil)
+      raise Error, "--replace needs a clause to put in the place of #{replace}" if replace && reference.nil?
       raise Error, "#{reference} is not an active clause" if reference && !@project.active?(reference)
 
-      @replace = replace
       call = find(file(path), line, reference)
+      ensure_named!(call, replace) if replace
+      @replaced = replace.to_s
       source = File.read(@project.path(path), encoding: "UTF-8")
       save(path, reference ? link(source, call, reference) : guard(source, call))
-      ["#{path}:#{call.line} is tagged #{reference || 'guard: true'}"]
+      ["#{path}:#{call.line} “#{call.description}” is tagged #{reference || 'guard: true'}"]
     end
 
     private
+
+    def ensure_named!(call, reference)
+      names = call.clause_values.map(&:first)
+      return if names.include?(reference.to_s)
+
+      raise Error, "line #{call.line} does not name #{reference}, but #{names.empty? ? 'no clause' : names.join(', ')}"
+    end
 
     def file(path)
       file = suite.file(path)
@@ -82,7 +90,7 @@ module SpecGuard
     end
 
     def names(call, reference)
-      names = (@replace ? [] : active_names(call)) | [reference.to_s]
+      names = (active_names(call) - [@replaced]) | [reference.to_s]
       names.one? ? "\"#{names.first}\"" : "%w[#{names.join(' ')}]"
     end
 

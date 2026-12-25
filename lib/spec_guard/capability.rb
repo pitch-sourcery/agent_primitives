@@ -54,6 +54,11 @@ module SpecGuard
 
     def name = File.basename(path, ".md")
 
+    # Not built yet, so a clause can still be without proof.
+    def draft? = shaping? || status == "planned"
+
+    def shaping? = status == "shaping"
+
     def built? = status == "built"
 
     # Live, and being changed.

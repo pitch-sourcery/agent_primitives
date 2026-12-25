@@ -178,8 +178,9 @@ module SpecGuard
     def undeclared(tag, in_flight:)
       Finding.new(severity: in_flight ? :warning : :error, path: tag.path, line: tag.line, column: tag.column,
                   code: in_flight ? "tag/in-flight" : "tag/undeclared",
-                  message: "#{tag.reference} does not list this file in `evaluations:`: run `spec_guard sync`, or if " \
-                           "it is for another clause, `spec_guard tag … --replace`")
+                  message: "#{tag.reference} does not list this file in `evaluations:`: run `spec_guard sync`. If it " \
+                           "is meant for another clause, first move it: " \
+                           "`spec_guard tag … --replace '#{tag.reference}'`")
     end
 
     def report(severity, capability, code, message, line)

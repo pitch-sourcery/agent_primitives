@@ -92,6 +92,7 @@ module SpecGuard
         if new.active? then found << evaluations(now, old, new)
         elsif old.active? then found << deactivated(now, old, new)
         end
+        found << revived(now, old, new) if !old.active? && old.ended != new.ended
         found.compact
       end
 
@@ -104,6 +105,11 @@ module SpecGuard
       def deactivated(now, old, new)
         notice(now.path, new.line, "intent/deactivated",
                "#{old.id} is now #{new.ended}: #{quote(old.text)}. Confirm that this was asked for")
+      end
+
+      def revived(now, old, new)
+        notice(now.path, new.line, "intent/revived",
+               "#{old.id} was #{old.ended}, and is now #{new.ended || 'active again'}: #{quote(old.text)}")
       end
 
       def rewritten(now, old, new)

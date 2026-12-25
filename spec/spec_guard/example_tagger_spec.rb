@@ -97,6 +97,8 @@ RSpec.describe SpecGuard::ExampleTagger do
             clause: One.
           - id: I2
             clause: Two.
+          - id: I3
+            clause: Three.
         ---
       MARKDOWN
       write "spec/a_spec.rb", 'RSpec.describe("A") { it("a", :js, guard: "orders#I1") { expect(1).to eq(1) } }'
@@ -108,12 +110,21 @@ RSpec.describe SpecGuard::ExampleTagger do
     end
 
     it "moves to the other clause with --replace" do
-      expect(spec_guard("tag", "spec/a_spec.rb:1", "orders#I2", "--replace").first).to eq(0)
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "orders#I2", "--replace", "orders#I1").first).to eq(0)
       expect(read("spec/a_spec.rb")).to include('it("a", :js, guard: "orders#I2")')
     end
 
+    it "keeps the others with --replace, and says when it does not name the clause" do
+      spec_guard("tag", "spec/a_spec.rb:1", "orders#I2")
+
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "orders#I3", "--replace", "orders#I2").first).to eq(0)
+      expect(read("spec/a_spec.rb")).to include("%w[orders#I1 orders#I3]")
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "orders#I3", "--replace", "orders#I2"))
+        .to match([2, "", /does not name orders#I2, but orders#I1, orders#I3/])
+    end
+
     it "needs a clause with --replace" do
-      expect(spec_guard("tag", "spec/a_spec.rb:1", "--replace")).to match([2, "", /needs the clause/])
+      expect(spec_guard("tag", "spec/a_spec.rb:1", "--replace", "orders#I1")).to match([2, "", /needs a clause/])
     end
   end
 

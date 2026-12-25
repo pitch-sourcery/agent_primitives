@@ -131,7 +131,8 @@ module SpecGuard
       return ["#{capability.path}:#{fault.line} was left alone: #{fault.message}"] if fault
 
       evaluations = evaluations(capability)
-      lost, changes = evaluations.changes.partition { |_, paths| paths.empty? }.map(&:to_h)
+      # A draft can lose a planned case. After that, a proof must not go unnoticed.
+      lost, changes = evaluations.changes.partition { |_, paths| paths.empty? && !capability.draft? }.map(&:to_h)
       edit(capability) { |document| write_evaluations(document, changes) } if changes.any?
       evaluations.describe(changes) +
         lost.keys.map { |clause| "#{capability.reference(clause)}: no example is tagged, so its list was left alone" }
@@ -142,7 +143,7 @@ module SpecGuard
     def evaluations(capability) = Evaluations.new(@project.suite, capability)
 
     def write_evaluations(document, changes)
-      changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths) }
+      changes.each { |clause, paths| document.set_clause(clause.id, "evaluations", paths.any? ? paths : nil) }
     end
 
     # Makes clauses active again, with the proofs that are still tagged for them.
@@ -217,12 +218,14 @@ module SpecGuard
 
     # Tagging comes first, because it does not move any lines.
     def retag(examples, replacement)
-      commands = examples.map do |example|
-        "  spec_guard tag #{Shellwords.escape("#{example.path}:#{example.line}")} '#{replacement}'"
+      commands = examples.flat_map do |example|
+        ["  “#{Wording.excerpt(example.title)}”",
+         "  spec_guard tag #{Shellwords.escape("#{example.path}:#{example.line}")} '#{replacement}'"]
       end
       return [] if commands.empty?
 
-      ["Tag each example that proved it for #{replacement}, change it to match, then run `spec_guard sync`:", *commands]
+      ["Tag each example that proved it for #{replacement} before you add a line above it, then change it to " \
+       "match and run `spec_guard sync`:", *commands]
     end
 
     def leftover(reference)

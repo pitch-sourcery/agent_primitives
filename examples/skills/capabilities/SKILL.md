@@ -69,7 +69,7 @@ spec_guard sync
 **Reading `diff`.** Run it before you hand work over, on the final commit, and report every notice.
 
 - **A proof got smaller** (`proof/removed`, `proof/weakened`, `proof/skipped`, `proof/unused`, `setup/weakened`, `evaluation/dropped`, `evaluation/relayered`): yours. Restore it, unless the user asked for it or you can name the example that replaces it.
-- **A promise moved** (`intent/rewritten`, `intent/vanished`, `doc/removed`, `status/downgraded`, `history/rewritten`): the user's. Stop and show it. A history entry does not excuse it.
+- **A promise moved** (`intent/rewritten`, `intent/vanished`, `doc/removed`, `intent/revived`, `status/downgraded`, `history/rewritten`): the user's. Stop and show it. A history entry does not excuse it.
 - **Expected in planned work** (`intent/deactivated`, `proof/changed`, `setup/changed`, `evaluation/moved`, `status/closed-out`): check it against what was asked, and report it.
 - **`setup/…`** is about a `let`, a hook or a helper that guarded examples in the same file use. Check that each of them can still fail for the same reason. A change in another file is not reported, so read those yourself.
 - **`spec/invalid`:** the file is not valid Ruby. Fix it and run `diff` again.
@@ -78,12 +78,13 @@ spec_guard sync
 
 ## Merging
 
-Two branches that add a clause to one doc both take the next id. When they conflict:
+Every command adds a line at the end of the history, so two branches that change one doc conflict there. Do not join the two versions by hand:
 
-1. Keep the doc from the main branch, whole.
-2. Run `spec_guard add` again for each clause of yours. It gets a new id.
-3. Move each example of yours to the new id: `spec_guard tag spec/models/order_spec.rb:12 'orders#I3' --replace`. Without `--replace` it still counts as proof of the other branch's clause, and nothing will report that.
-4. Only then run `spec_guard sync` and `spec_guard check`.
+1. See what your branch did to the doc: `git diff main...HEAD -- docs/capabilities`.
+2. Keep the doc from the main branch, whole.
+3. Run each of your commands again, in order: `status`, `add`, `supersede`, `retire`, `history`. A clause of yours can get a new id.
+4. Move each example of a clause with a new id: `spec_guard tag spec/models/order_spec.rb:12 'orders#I3' --replace 'orders#I2'`. If you leave this out, the example counts as proof of the other branch's clause, and nothing will report that.
+5. Only then run `spec_guard sync`, `spec_guard check` and `spec_guard diff --base main`.
 
 ## Status
 
@@ -100,7 +101,7 @@ Two branches that add a clause to one doc both take the next id. When they confl
 The doc is the intent to build: the promises, and the cases that will prove them, agreed before the code.
 
 1. **Write the clauses.** For a new capability, `spec_guard add cancellations "…" --status shaping`. For a live one, `spec_guard status orders amending`, then `add` or `supersede`.
-2. **Plan every case that will prove them.** `spec_guard plan 'cancellations#I1' spec/models/cancellation_spec.rb "refuses a shipped order"` writes an empty example and names its file in the doc. Give each case one home, in the kind of spec that can fail for the right reason.
+2. **Plan every case that will prove them.** After `supersede`, first run the `tag` commands that it prints: a planned case moves the lines. `spec_guard plan 'cancellations#I1' spec/models/cancellation_spec.rb "refuses a shipped order"` writes an empty example and names its file in the doc. Give each case one home, in the kind of spec that can fail for the right reason.
 3. **Show the user** `spec_guard proofs cancellations`, with the clauses the work must not break. Wait for their approval. Until then, `reword` and `remove` change a clause.
 4. **At approval,** run `spec_guard status cancellations planned --why "Rejected …"`. A doc that is `amending` stays so: record the rejected options with `spec_guard history`.
 5. **Build.** Fill in each empty example and see it fail before you make it pass. `spec_guard proofs cancellations` lists what is still to write. Do not drop a planned case without asking.

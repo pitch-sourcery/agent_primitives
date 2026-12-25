@@ -45,7 +45,7 @@ module SpecGuard
       strict: ["--strict", "exit 1 when there is anything to report"],
       since: ["--since REF", "only what is in spec files changed since this revision"],
       format: ["--format FORMAT", %w[text json], "text (default) or json"],
-      replace: ["--replace", "take off every other clause that the example names"],
+      replace: ["--replace CLAUSE", "take this clause off the example"],
       status: ["--status STATUS", "the status of a new capability (default: built)"],
       plan: ["--plan PATH", "the plan behind a planned or amending capability (optional)"],
       why: ["--why TEXT", "the reason, for the capability's history"]
@@ -168,11 +168,12 @@ module SpecGuard
       OK
     end
 
-    def tag(place, clause = nil, **)
+    def tag(place, clause = nil, replace: nil)
       path, line = place.match(/\A(.+):(\d+)\z/)&.captures
       raise Error, "#{place.inspect} is not a place: write FILE:LINE" if path.nil?
 
-      print ExampleTagger.new(project).tag(relative(path), line.to_i, clause && Reference.parse!(clause), **)
+      print ExampleTagger.new(project).tag(relative(path), line.to_i, clause && Reference.parse!(clause),
+                                           replace: replace && Reference.parse!(replace))
     end
 
     def plan(clause, path, text) = print(editor.plan(Reference.parse!(clause), relative(path), text))

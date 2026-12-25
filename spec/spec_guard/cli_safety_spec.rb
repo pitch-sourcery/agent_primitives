@@ -144,6 +144,52 @@ RSpec.describe SpecGuard::CLI do
     expect(run("reword", "orders#I3", "Weaker.")).to match([2, /already agreed/])
   end
 
+  it "counts the main branch of the repository that a fork came from" do
+    git "update-ref", "refs/remotes/origin/main", "main"
+    git "checkout", "-q", "-b", "work"
+    run! "add", "orders", "A third promise."
+    commit
+    git "update-ref", "refs/remotes/upstream/main", "work"
+
+    expect(run("reword", "orders#I3", "Weaker.")).to match([2, /already agreed/])
+  end
+
+  it "leaves out an old main branch with another history, and one that is only left over" do
+    git "branch", "master"
+    run! "add", "orders", "A third promise."
+    commit
+    expect(run("reword", "orders#I3", "Weaker.")).to match([2, /already agreed/])
+
+    git "branch", "-D", "master"
+    git "update-ref", "refs/remotes/origin/master", git("commit-tree", "-m", "old", "main^{tree}").strip
+    git "checkout", "-q", "-b", "work"
+    expect(run("reword", "orders#I3", "Weaker.")).to match([2, /already agreed/])
+  end
+
+  it "reports a clause that is made active again by hand" do
+    run! "retire", "orders#I2"
+    commit
+    change path, /    retired_on: .*\n/, ""
+
+    expect(run!("diff")).to include("I2 was retired").and include("is now active again")
+  end
+
+  it "writes unusual spaces and line breaks in a clause as plain spaces" do
+    run! "add", "orders", "One\u2028two\u0085three\u00a0four."
+
+    expect(project.capability("orders").clauses.last.text).to eq("One two three four.")
+    expect(run("reword", "orders#I3", "Three.").first).to eq(0)
+  end
+
+  it "lets the only planned case of a draft go" do
+    run! "add", "drafts", "One.", "--status", "shaping"
+    run! "plan", "drafts#I1", "spec/draft_spec.rb", "does one"
+    delete "spec/draft_spec.rb"
+
+    expect(run!("sync")).to include("drafts#I1: - spec/draft_spec.rb")
+    expect(run!("check")).to include("no offences")
+  end
+
   it "lets a clause be reworded before the first commit" do
     FileUtils.rm_rf(File.join(app, ".git"))
     init_repository
